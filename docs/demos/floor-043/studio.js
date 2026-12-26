@@ -264,6 +264,9 @@ export function studio(renderer, world, footY) {
   float d=depth(p);
   ivec2 spot=ivec2(gl_FragCoord.xy)&1;
   float jitter=.25*float(spot.x+2*spot.y)+.125;
+  // 遠方天空的兩項權重均為零，略過 18 次深度讀取。導數仍在分支外計算。
+  vec3 bounceLight=indirect(d,jitter);
+  if(skyline==1. && d>=460.){gl_FragColor=vec4(0.);return;}
   float ao=0.;
   // 近處把取樣放寬到約半公尺，家具、花台與地面的接觸更扎實。
   float reach=clamp(.2/(d*viewSlope.y*pixel.y),13.97,30.);
@@ -279,7 +282,7 @@ export function studio(renderer, world, footY) {
   }
   // 天際線不算遮蔽，否則遠山和高塔會多出一圈黑邊。頭上有鋼樑天頂的機位例外，樑間要靠它分出深淺。
   ao*=1.16*(1.-skyline*smoothstep(150.,460.,d));
-  gl_FragColor=vec4(indirect(d,jitter),ao);
+  gl_FragColor=vec4(bounceLight,ao);
  }`,
   });
   ambientScreen.add(new T.Mesh(new T.PlaneGeometry(2, 2), half));

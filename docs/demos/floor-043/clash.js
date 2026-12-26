@@ -7,7 +7,8 @@ import { createDuel, wrap } from './duel.js';
 import { camp, skillOf } from './duel-plan.js';
 import { createFoes, onStage } from './foes.js';
 import { zoneOf } from './walk.js';
-import { strike, trample } from './field-events.js';
+import { trample } from './field-events.js';
+import { contact } from './interaction.js';
 
 const { sin, cos, min, max, hypot, atan2, PI } = Math;
 // 各色劍光。普通攻擊只有淡淡一道白，劍技才有顏色。
@@ -130,12 +131,21 @@ export function createClash({ scene, camera, sun, trek, admit, rules, gauge, hos
     avatar.triggerHitstop(sec);
   }
   // 花海留下打鬥的痕跡：腳印、劍掃過的一道、撞擊的一片。過一陣子會長回來。
-  const mow = (kind, radius, reach = 0) => strike({ kind, radius, x: at.x + sin(duel.hero.facing) * reach, z: at.z + cos(duel.hero.facing) * reach });
+  const brush = (hit) => !host.quiet() && contact(host.hitRealm, hit);
+  function mow(radius, reach) {
+    const a = duel.hero.facing, dx = sin(a), dz = cos(a);
+    const x = at.x + dx * reach, z = at.z + dz * reach;
+    // 沿刀鋒掃過的短弧取一條弦，碎瓣由近到遠依次離開花莖。
+    const span = radius * 0.65;
+    brush({ kind: 'slash', radius, x: x - dz * span, z: z + dx * span,
+      toX: x + dz * span, toZ: z - dx * span });
+  }
   let print = null;
   function tread() {
     if (print && hypot(at.x - print.x, at.z - print.z) < 0.55) return;
     print = { x: at.x, z: at.z };
-    trample(print);
+    if (host.quiet()) return;
+    brush({ ...print, kind: 'step', radius: 0.42 });
     for (const q of duel.foes) if (q.state !== 'idle' && q.state !== 'dead') trample({ x: q.x, z: q.z, actor: 'monster', radius: 0.7 });
   }
   const act = (name, o) => avatar.playAction(name, { fadeIn: 0.05, ...o });
@@ -174,7 +184,7 @@ export function createClash({ scene, camera, sun, trek, admit, rules, gauge, hos
       ring('denied');
     },
     cut({ skill, last, index }) {
-      mow('slash', skill ? 1.1 : 0.7, 1.4);
+      mow(skill ? 1.1 : 0.7, 1.4);
       if (!skill) return;
       const s = skillOf(skill);
       if (s.thrust && swordAt()) trail.thrust(base, tip, s.look, true, 1.6);
@@ -285,7 +295,7 @@ export function createClash({ scene, camera, sun, trek, admit, rules, gauge, hos
     escape: ({ trap }) => (foes.trap(trap), ring('dodge', { pitch: 0.8 })),
     net: ({ trap }) => foes.trap(trap),
     clear: ({ trap }) => foes.clear(trap),
-    burst: ({ trap }) => (trap && strike({ kind: 'blast', x: trap.x, z: trap.z, radius: 2.6 }), feel.emit('slam'), ring('shatter', { pitch: 0.7 })),
+    burst: ({ trap }) => (trap && brush({ kind: 'blast', x: trap.x, z: trap.z, radius: 2.6 }), feel.emit('slam'), ring('shatter', { pitch: 0.7 })),
     defuse: () => ring('shatter', { pitch: 1.2 }),
     snared: () => (ring('broken', { pitch: 1.4 }), gauge.nudge('bound')),
     kill(e) {
@@ -454,6 +464,7 @@ export function createClash({ scene, camera, sun, trek, admit, rules, gauge, hos
       foes.shards.chips(here(), up, 60, [[2.4, 1.7, 0.6], [2.6, 2.2, 1.3]], 2.4);
     },
     begin() {
+      print = null;
       foes.show();
       zone = null;
     },

@@ -1,3 +1,5 @@
+import { writeRing } from './interaction.js';
+import { breeze, flow } from './field-wind.js';
 import { apart } from './apart.js';
 import { beacon } from './beacon.js';
 import { T, group, Batch, random, leaf, ball, matte, sin, cos } from './kit.js';
@@ -33,6 +35,7 @@ function particles(root, impact) {
   geo.instanceCount = 0;
   const uniforms = {
     t: clock,
+    breeze, flow,
     kind: { value: 0 },
     force: { value: 1 },
     eye: { value: new T.Vector3() },
@@ -40,13 +43,14 @@ function particles(root, impact) {
   };
   const mat = new T.ShaderMaterial({
     side: T.DoubleSide,
+    forceSinglePass: true,
     depthWrite: false,
     transparent: true,
     uniforms,
     vertexShader: `
  attribute vec4 seed,site;
  uniform vec3 eye,tone;
- uniform float t,kind,force;
+ uniform float t,kind,force,breeze,flow;
  varying vec4 tint;
  void main(){
  float a=seed.x*6.28318;
@@ -73,6 +77,9 @@ function particles(root, impact) {
      : `
  vec3 path=vec3(seed.x,seed.y,seed.z)*vec3(36.,12.,36.);
  float time=t*(.5+seed.w);
+ // 使用積分後的風程，陣風減弱時微粒不會倒飛。
+ path.xz+=vec2(.89,-.456)*flow*(.31+seed.w*.52);
+ spin+=flow*(.52+.46*seed.z);
  if(kind<.5){
  path+=vec3(time*1.16,-time*.81,time*.27);
  size*=.6; color+=vec3(2.4,1.28,.34)*pow(max(0.,sin(spin*1.84)),16.);
@@ -97,6 +104,7 @@ function particles(root, impact) {
  if(kind==1.)p.y=-1.97+path.y;
  opacity=(1.-smoothstep(12.,17.,length(cell.xz)))*(1.-smoothstep(4.4,5.9,abs(cell.y)))*min(force,1.);
  opacity*=smoothstep(1.1,3.2,length(cell))*(.38+.54*seed.w);
+ color*=1.+.24*smoothstep(1.,3.,breeze);
  `
  }
  vec3 v=position*size;
@@ -129,7 +137,7 @@ function particles(root, impact) {
       geo.instanceCount = Math.round(count * budget * Math.min(1, planting[i].weather * 0.74));
       return geo.instanceCount;
     }
-    let dirty = false;
+    const from = cursor;
     for (const h of showers) {
       if (
         h.i !== 5 + i ||
@@ -141,13 +149,12 @@ function particles(root, impact) {
       const height = realmFloor(i, h.x, h.r);
       for (let k = 0; k < (h.kind === 'blast' ? 3 : h.kind === 'step' ? 1 : 2); k++) {
         site.setXYZW(cursor++ % count, h.x, height, -h.r, h.start + k * 0.036);
-        dirty = true;
       }
       until = Math.max(until, h.start + 3);
     }
     showers.length = 0;
     if (clock.value > until) cursor = 0;
-    if (dirty) site.needsUpdate = true;
+    writeRing(site, from, cursor);
     return (geo.instanceCount = Math.min(count, cursor));
   };
 }

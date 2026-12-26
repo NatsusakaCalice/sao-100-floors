@@ -19,7 +19,8 @@ function buttress(seed) {
   return g;
 }
 const roots = [0, 1, 2, 3].map(buttress),
-  shaft = new T.CylinderGeometry(0.31, 1, 1, 8, 4);
+  // 直線漸縮的枝幹只需首尾兩圈，保留八邊輪廓、端蓋與 UV。
+  shaft = new T.CylinderGeometry(0.31, 1, 1, 8, 1);
 export function limb(b, m, color, p, q, r) {
   const a = new T.Vector3(...p),
     v = new T.Vector3(...q).sub(a),

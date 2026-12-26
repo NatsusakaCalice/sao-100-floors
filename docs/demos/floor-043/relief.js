@@ -303,6 +303,20 @@ function normals(position, index) {
   return out;
 }
 // 傳回各頂點屬性的陣列，由主執行緒組成幾何。
+// 相鄰的 8×8 格連續排列，保留邊角小塊與遠景接縫額外的三角形。
+export function terrainBlocks(nx, ny, stride, emit) {
+  const width = 8 * stride;
+  const ends = new Uint32Array(Math.ceil(nx / width) * Math.ceil(ny / width));
+  let size = 0, block = 0;
+  for (let j = 0; j < ny; j += width)
+    for (let k = 0; k < nx; k += width) {
+      const bottom = Math.min(j + width, ny), right = Math.min(k + width, nx);
+      for (let y = j; y < bottom; y += stride)
+        for (let x = k; x < right; x += stride) size += emit(x, y);
+      ends[block++] = size;
+    }
+  return ends;
+}
 export function relief(i, field) {
   const nx = field ? 228 : rockX,
     ny = field ? 228 : rockY,
@@ -339,21 +353,21 @@ export function relief(i, field) {
         i === 2 &&
         (field ? Math.abs(x - 85 * sin(r * 0.009)) < 4 : Math.abs(x - 32 * sin((r - gate) * 0.012)) < 10);
       for (let c = 0; c < 3; c++) rgb[3 * v + c] = paved ? path[c] : base[c] * f;
-      if (j < ny && k < nx) {
-        const a = j * (nx + 1) + k,
-          b = a + nx + 1;
-        index[e++] = a;
-        index[e++] = a + 1;
-        index[e++] = b;
-        index[e++] = b;
-        index[e++] = a + 1;
-        index[e++] = b + 1;
-      }
     }
+  const ends = terrainBlocks(nx, ny, 1, (k, j) => {
+    const a = j * (nx + 1) + k, b = a + nx + 1;
+    index[e++] = a;
+    index[e++] = a + 1;
+    index[e++] = b;
+    index[e++] = b;
+    index[e++] = a + 1;
+    index[e++] = b + 1;
+    return 6;
+  });
   if (!field && (i === 0 || i === 4)) {
     erode(pos, nx, ny, i === 0);
     runoff(pos, rgb, nx, ny, i === 0);
   }
   const position = new Float32Array(pos);
-  return { index, position, uv, color: new Float32Array(rgb), normal: normals(position, index) };
+  return { index, ends, position, uv, color: new Float32Array(rgb), normal: normals(position, index) };
 }

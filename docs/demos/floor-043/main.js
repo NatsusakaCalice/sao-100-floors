@@ -18,7 +18,7 @@ import { locate } from './field-plan.js';
 import { flow } from './petal-drift.js';
 import { realmScenes, floorAt as footing } from './realm.js';
 import { worlds } from './realm-plan.js';
-import { performanceMeter, screenBudget, shareGovernor } from './viewer-performance.js';
+import { cadence, performanceMeter, screenBudget, shareGovernor } from './viewer-performance.js';
 import { meadows, fields } from './bloom.js';
 import { phases, crownHall } from './crown-hall.js';
 import { eggDuration, shellState, stages } from './hatch.js';
@@ -129,6 +129,13 @@ let quality = 'auto',
 // 五條大街的漫步機位。
 const onAvenue = () => /^A0/.test(place.id) && !address && shop < 0;
 const isGarden = (id) => worlds.includes(id) || fields.includes(id);
+function sendGust() {
+  if (!isGarden(place.id)) return false;
+  gust();
+  if (!motion) advance(2.3);
+  dirty = true;
+  return true;
+}
 function advance(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0 || seconds > 90) return false;
   flow.value += seconds * weather(clock.value + seconds * 0.5);
@@ -189,6 +196,7 @@ function modes() {
       picker.add(new Option(row[+en], worlds[i], false, i === index));
     picker.onchange = () => go(picker.value);
     bar.append(picker);
+    option(['陣風 G', 'Gust G'], false, sendGust);
     option([motion ? '暫停 P' : '播放 P', motion ? 'Pause P' : 'Play P'], !motion, () => {
       motion = !motion;
       dirty = true;
@@ -236,11 +244,7 @@ function modes() {
     }
     colors.onchange = () => go(colors.value);
     bar.append(colors);
-    option(['陣風 G', 'Gust G'], false, () => {
-      gust();
-      if (!motion) advance(2.3);
-      dirty = true;
-    });
+    option(['陣風 G', 'Gust G'], false, sendGust);
     option([motion ? '暫停 P' : '播放 P', motion ? 'Pause P' : 'Play P'], !motion, () => {
       motion = !motion;
       dirty = true;
@@ -329,15 +333,6 @@ const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
 renderer.info.autoReset = false;
 dock.send = (texture) => renderer.initTexture(texture);
 const meter = performanceMeter(renderer);
-window.floor43 = Object.freeze({
-  get performance() {
-    return meter.read();
-  },
-  // 進場後仍在背景準備鏡頭外的物件。
-  get pending() {
-    return pending || warming || arriving || !light.sky.whole;
-  },
-});
 renderer.setSize(innerWidth, innerHeight, false);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFSoftShadowMap;
@@ -436,8 +431,8 @@ const text = {
   inspect: ['自由鏡頭　·　拖曳環視', 'Free camera　·　Drag to look'],
   afoot: ['步行', 'Walking'],
   instructions: [
-    '地圖環境瀏覽　·　Esc 開系統選單\n從首頁進入且已有共用存檔時，只記錄去過的機位。\n選擇下方地名切換機位。五梭城可查門牌、商店、後巷及樹木。\n\n拖曳環視，滾輪或雙指縮放。全景可右鍵拖移。WASD 移動，Q / E 升降，Shift 加速。\n花海按 N 近看花朵、G 看陣風。P 暫停或播放環境動畫。\n方向鍵左右切換機位，R 重設鏡頭，H 隱藏介面，暮色望塔街按 L 切換實距。\n\n按 V 或上方的人形按鈕開始步行，再按一次回到地圖。WASD 走動，Shift 疾跑，拖曳轉鏡頭，滾輪調整遠近，R 回到起點。走近人或物件按 F 互動，J 查看任務。\n\n戰鬥在淺紫花海。左鍵攻擊，E 劍技，Q 水平四方斬，Space 閃避，按住右鍵或 C 格擋，Tab 鎖定，Z 藥水，X 結晶。按 E 時的方向鍵決定用哪一招。刀落下前一瞬格擋就是彈反。\n城裡、四境山地和五片花海走得進去，海面和塔內還不行。\n\n塔頂圓廳可選黑蛋與黑白蛋，按 P 預覽孵化或暫停。\n自由鏡頭沒有碰撞限制。',
-    'Environment viewer · Esc opens the system menu\nFrom the entry page, visited views are recorded if you already have a shared save.\nChoose a view below. Open the city to inspect shops, back lanes and trees.\n\nDrag to look, pinch or scroll to zoom. Right-drag to pan the atlas. Move with WASD, Q / E for height, Shift for speed.\nIn a meadow use N for a close-up and G for wind. P pauses or resumes motion.\nArrows change views. R resets, H hides controls, L switches distance at dusk on Tower Avenue.\n\nPress V or the figure button to walk, and again to return to the map. WASD moves, Shift sprints, drag turns the camera, scroll changes its distance and R returns to the start. Press F near people or objects, and J for quests.\n\nFight in the lilac meadow. Click to attack, E for a sword skill, Q for Horizontal Square, Space to dodge, hold the right button or C to guard, Tab to lock on, Z for a potion and X for a crystal. The direction held when you press E picks the skill. Guard the instant a blow lands to parry.\nThe city, four realms and five meadows are walkable. The sea and the tower interior are not yet.\n\nIn the Crown Hall select an egg and press P to preview or pause hatching.\nFree camera without collision.',
+    '地圖環境瀏覽　·　Esc 開系統選單\n從首頁進入且已有共用存檔時，只記錄去過的機位。\n選擇下方地名切換機位。五梭城可查門牌、商店、後巷及樹木。\n\n拖曳環視，滾輪或雙指縮放。全景可右鍵拖移。WASD 移動，Q / E 升降，Shift 加速。\n花海按 N 賞花。花海和五境按 G 喚起陣風。P 暫停或播放環境動畫。\n方向鍵左右切換機位，R 重設鏡頭，H 隱藏介面，暮色望塔街按 L 切換實距。\n\n按 V 或上方的人形按鈕開始步行，再按一次回到地圖。WASD 走動，Shift 疾跑，拖曳轉鏡頭，滾輪調整遠近，R 回到起點。走近人或物件按 F 互動，J 查看任務。\n\n戰鬥在淺紫花海。左鍵攻擊，E 劍技，Q 水平四方斬，Space 閃避，按住右鍵或 C 格擋，Tab 鎖定，Z 藥水，X 結晶。按 E 時的方向鍵決定用哪一招。刀落下前一瞬格擋就是彈反。\n城裡、四境山地和五片花海走得進去，海面和塔內還不行。\n\n塔頂圓廳可選黑蛋與黑白蛋，按 P 預覽孵化或暫停。\n自由鏡頭沒有碰撞限制。',
+    'Environment viewer · Esc opens the system menu\nFrom the entry page, visited views are recorded if you already have a shared save.\nChoose a view below. Open the city to inspect shops, back lanes and trees.\n\nDrag to look, pinch or scroll to zoom. Right-drag to pan the atlas. Move with WASD, Q / E for height, Shift for speed.\nUse N for a meadow close-up and G for wind in meadows and realms. P pauses or resumes motion.\nArrows change views. R resets, H hides controls, L switches distance at dusk on Tower Avenue.\n\nPress V or the figure button to walk, and again to return to the map. WASD moves, Shift sprints, drag turns the camera, scroll changes its distance and R returns to the start. Press F near people or objects, and J for quests.\n\nFight in the lilac meadow. Click to attack, E for a sword skill, Q for Horizontal Square, Space to dodge, hold the right button or C to guard, Tab to lock on, Z for a potion and X for a crystal. The direction held when you press E picks the skill. Guard the instant a blow lands to parry.\nThe city, four realms and five meadows are walkable. The sea and the tower interior are not yet.\n\nIn the Crown Hall select an egg and press P to preview or pause hatching.\nFree camera without collision.',
   ],
 };
 let en = new URLSearchParams(location.search).get('lang') === 'en',
@@ -529,6 +524,8 @@ function wording() {
 // 俯瞰直接畫到螢幕，其餘都走同一套後製。
 const closeView = () => !atlas;
 function resize() {
+  governor.ease();
+  if (quality === 'auto') budget = innerWidth < 790 ? 0.67 : 1;
   const a = innerWidth / innerHeight;
   const ratio = screenBudget(innerWidth, innerHeight, devicePixelRatio, quality, budget);
   if (
@@ -575,7 +572,6 @@ function go(id, storeIndex = -1, site = null, angle = 'street') {
   macro = null;
   previewEgg = false;
   elapsedEgg = 0;
-  governor.ease();
   last = 0;
   address = site;
   angleMode = angle;
@@ -622,6 +618,15 @@ let cold = true,
   arriving = false,
   later = null,
   visits = 0;
+window.floor43 = Object.freeze({
+  get performance() {
+    return meter.read();
+  },
+  // 進場後仍在背景準備鏡頭外的物件。
+  get pending() {
+    return pending || warming || arriving || !light.sky.whole;
+  },
+});
 let lastGardenShadow = -1;
 // 陰影以外的地方加進新東西時加一，四圈陰影一起重畫。
 let swap = 0;
@@ -633,6 +638,7 @@ let shaded = null,
   labour = 0;
 const frameSize = new T.Vector2();
 camera.layers.enable(LAYER);
+let hudX, hudY, hudZ, bearing;
 function render(waterOnly) {
   const walled =
     swift && ['C01', 'S01'].includes(current.id) && !address && shop < 0 && camera.position.length() < 300;
@@ -866,10 +872,18 @@ function render(waterOnly) {
     });
     settle().then(foresee);
   }
-  meter.record(here, quality, budget, scene.userData.mainStats);
-  by('coord').textContent =
-    'E ' + Math.round(p.x) + '　N ' + Math.round(-p.z) + '　↥ ' + Math.round(p.y) + ' m';
-  $('#compass svg').style.transform = 'rotate(' + camera.rotation.y + 'rad)';
+  meter.record(here, quality, budget, scene.userData.mainStats, closeView() ? finish.share : 1);
+  const east = Math.round(p.x), north = Math.round(-p.z), height = Math.round(p.y);
+  if (east !== hudX || north !== hudZ || height !== hudY) {
+    hudX = east;
+    hudZ = north;
+    hudY = height;
+    by('coord').textContent = 'E ' + east + '　N ' + north + '　↥ ' + height + ' m';
+  }
+  if (bearing !== camera.rotation.y) {
+    bearing = camera.rotation.y;
+    $('#compass svg').style.transform = 'rotate(' + bearing + 'rad)';
+  }
   if (current.id === 'M01' && labels)
     for (const [el, v, pos] of pins) {
       const q = projected.copy(pos).project(camera);
@@ -946,6 +960,7 @@ async function board() {
     host: {
       level: () => rank().level,
       quiet: () => !motion,
+      hitRealm: (i, hit) => realms.hit(i, hit, motion, false),
       sound: () => prefs,
       async earn(gain) {
         await shared?.earn(gain);
@@ -1046,7 +1061,6 @@ function zoom(f) {
 function grade(level) {
   quality = level;
   budget = quality === 'eco' || (quality === 'auto' && innerWidth < 790) ? 0.67 : 1;
-  governor.ease();
   resize();
 }
 function show(help) {
@@ -1281,14 +1295,8 @@ canvas.onkeydown = (e) => {
   if (['4', '5', '6'].includes(k)) go(sites[Number(k) - 4]);
   if (k === 'arrowright') change(1);
   if (k === 'arrowleft') change(-1);
-  if (fields.includes(place.id)) {
-    if (k === 'n') closely();
-    if (k === 'g') {
-      gust();
-      dirty = true;
-      if (!motion) advance(2.3);
-    }
-  }
+  if (fields.includes(place.id) && k === 'n') closely();
+  if (k === 'g') sendGust();
   if (k === 'p' && inEgg()) toggleEgg();
   if (
     k === 'p' &&
@@ -1317,7 +1325,9 @@ document.addEventListener('visibilitychange', () => {
   governor.ease();
 });
 window.addEventListener('resize', resize);
-const governor = shareGovernor();
+const governor = shareGovernor(),
+  due = cadence(),
+  animatedViews = new Set(['S02', 'S04', 'S03', 'S05', 'F04', 'E01', ...worlds, ...fields]);
 let last = 0,
   lastWave = 0,
   moved = 0,
@@ -1363,9 +1373,8 @@ function frame(now) {
       down = (k) => (keys.has(k) ? speed : 0);
     pan(down('d') - down('a'), down('s') - down('w'), down('e') - down('q'));
   }
-  const coast = onAvenue() || shop >= 0 || ['S02', 'S04', 'S03', 'S05', 'F04', 'E01', ...worlds, ...fields].includes(place.id);
+  const coast = onAvenue() || shop >= 0 || animatedViews.has(place.id);
   const playing = coast && motion && !document.hidden && !panel.open;
-  if (dirty || playing) finish.share = governor.next(frameDt, labour, quality);
   if (playing) time.value += dt;
   if (motion && !document.hidden && !panel.open) {
     const elapsed = Math.min(0.35, frameDt);
@@ -1386,10 +1395,14 @@ function frame(now) {
       astir = pace > 0 && now - lastWave >= 1000 / pace;
     }
   }
-  if (dirty || (playing && now - lastWave >= (isGarden(place.id) ? 1000 / 60 : 40))) {
+  if ((dirty || playing) && due(now, isGarden(place.id) ? 60 : 25, dirty)) {
+    // 只採用連續繪製的樣本，靜止期間的限幀與休眠不是 GPU 壓力。
+    const continuous = !warming && !cold && now - lastWave <= frameDt * 1000 + 0.5;
+    finish.share = governor.next(continuous ? frameDt : 0, labour, quality);
     lastWave = moved = now;
+    const start = performance.now();
     render(!dirty);
-    labour = performance.now() - now;
+    labour = performance.now() - start;
   } else if (astir) {
     lastWave = now;
     finish.stir(scene, camera, closeView(), address || shop >= 0 ? 'shop' : place.id, [
@@ -1505,13 +1518,7 @@ const host = {
     hatch: toggleEgg,
     interact: (e) => meet.use(e),
     pause: () => (host.motion = !motion, true),
-    gust() {
-      if (!fields.includes(place.id)) return false;
-      gust();
-      if (!motion) advance(2.3);
-      dirty = true;
-      return true;
-    },
+    gust: sendGust,
   },
 };
 const systems = new Promise((ready) => window.addEventListener('floor43-open', ready, { once: true }))

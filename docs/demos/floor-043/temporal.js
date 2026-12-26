@@ -74,14 +74,19 @@ export function temporal(renderer) {
    vec2 at=p/grain+nudge,base=floor(at);
    ivec2 far=textureSize(fresh,0)-1,home=ivec2(base);
    vec3 sum=vec3(0.),m1=vec3(0.),m2=vec3(0.);float total=0.,near=1.,peak=0.,mass=0.;ivec2 front=home;bool coarse=grain.x>cell.x*1.02;
+   // 高斯權重可拆成兩軸，九格共用六個指數值。原生解析度不需計算第二組。
+   vec2 delta=vec2(home)+.5-at;
+   vec3 dx=delta.x+vec3(-1.,0.,1.),dy=delta.y+vec3(-1.,0.,1.);
+   vec3 wx=exp(-2.3*dx*dx),wy=exp(-2.3*dy*dy);
+   vec3 vx=vec3(1.),vy=vec3(1.);
+   if(coarse){vx=exp(-.9*dx*dx);vy=exp(-.9*dy*dy);}
    for(int i=0;i<9;i++){
      ivec2 o=ivec2(i%3-1,i/3-1),q=clamp(home+o,ivec2(0),far);
      vec3 c=toY(texelFetch(fresh,q,0).rgb);
-     vec2 d=vec2(home+o)+.5-at;
-     float w=exp(-2.3*dot(d,d));
+     float w=wx[i%3]*wy[i/3];
      sum+=c*w;total+=w;peak=max(peak,w);
      // 低解析度時按距離加權，否則同一格裡裁色的範圍都一樣，邊緣會變成一塊一塊。
-     float v=coarse?exp(-.9*dot(d,d)):1.;
+     float v=vx[i%3]*vy[i/3];
      m1+=c*v;m2+=c*c*v;mass+=v;
      // 輪廓跟著最靠前的表面移動，邊緣才不會拖尾。
      float z=texelFetch(surface,q,0).r;

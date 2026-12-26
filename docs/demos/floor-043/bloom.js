@@ -163,7 +163,8 @@ export function material(i, shadow = false, realm = -1) {
         s.fragmentShader.replace(
           '#include <opaque_fragment>',
           `
- float rim=pow(max(0.,1.-abs(normal.z)),2.);
+ float rim=1.-min(1.,abs(normal.z));
+ rim*=rim;
  float closeUp=1.-smoothstep(1.8,5.,petal.w);
  float u=petal.x,v=petal.y;
  float tissue=1.-step(.1,abs(petal.z-1.));
@@ -175,8 +176,14 @@ export function material(i, shadow = false, realm = -1) {
   if(closeUp*resolve>0.){
    float stripe=pow(.5+.5*cos(line),6.);
    float side=pow(.5+.5*cos(line*2.33+v*13.),4.);
-   float edges=smoothstep(.84,1.,v)+smoothstep(.85,1.,abs(u));
-   vein=closeUp*resolve*(.047*sin(line)-.19*stripe-.073*side+.11*edges);
+   // 濕潤的薄邊接住天光，花脈向瓣尖分岔。細於一個像素時平滑淡出。
+   float edges=max(smoothstep(.86,1.,v),smoothstep(.88,1.,abs(u)));
+   float forks=.5+.5*cos(2.7*line-16.*v+3.*abs(u));
+   vein=closeUp*resolve*(.053*sin(line)-.23*stripe-.082*side+.21*edges
+     -.09*forks*forks*stripe*smoothstep(.2,.8,v));
+   float throat=(1.-smoothstep(.03,.51,v))*closeUp;
+   outgoingLight*=mix(vec3(1.),vec3(.74,.60,.63),throat);
+   outgoingLight+=vec3(.16,.071,.009)*throat*(1.-stripe)*resolve;
   }
   outgoingLight*=.91+vein;
   outgoingLight+=diffuseColor.rgb*(${realm === 3 ? '1.08' : realm === 1 ? '.39' : '.147'}+.31*rim+.067*crown.y);
@@ -188,11 +195,14 @@ export function material(i, shadow = false, realm = -1) {
   float behind=.35-dot(normal,sunward);
   if(behind>0.){
    float against=.5-.5*dot(normalize(vViewPosition),sunward);
+   float silk=smoothstep(.54,1.,v)*closeUp*min(behind,1.);
+   outgoingLight+=directionalLights[0].color*silk*(.035+.085*against)*sqrt(max(diffuseColor.rgb,vec3(0.)));
    outgoingLight+=diffuseColor.rgb*sqrt(max(diffuseColor.rgb,vec3(0.)))*directionalLights[0].color*((.05+.19*against*against*against)*min(behind,1.)*(.35+.65*v));
   }
   #endif
  }else if(petal.z<.2){
   float midrib=1.-smoothstep(.015,.102,abs(u));
+  outgoingLight*=mix(vec3(1.),vec3(.68,.83,.77),closeUp*(1.-v)*.69);
   outgoingLight+=diffuseColor.rgb*(.15+.19*rim+.17*midrib*closeUp);
  }
  outgoingLight*=mix(.56,1.,smoothstep(.03,.71,crown.x));
@@ -586,7 +596,8 @@ export function culled(view, x, r, dist, guard) {
   return view.angle > -1 && x * view.dx + r * view.dr + guard < view.angle * Math.sqrt(dist);
 }
 function fringe(parent) {
-  let mesh;
+  // 103×103 可見格放進 128² 環形快取。轉身時重用土高、色帶與矩陣。
+  let mesh, cells, keys, ready, recipe;
   const tmp = new T.Object3D(),
     color = new T.Color();
   return (i, x, r, budget, view) => {
@@ -606,12 +617,20 @@ function fringe(parent) {
       mesh.receiveShadow = true;
       parent.add(mesh);
     }
+    const { density, height, seed } = recipes[i];
+    if (!recipe || recipe.i !== i || recipe.seed !== seed || recipe.height !== height || recipe.density !== density) {
+      cells ??= new Float32Array(128 * 128 * 20);
+      keys ??= new Int32Array(128 * 128);
+      ready ??= new Uint8Array(128 * 128);
+      ready.fill(0);
+      recipe = { i, seed, density, height };
+    }
     let n = 0;
     const a = Math.floor(x / spacing),
       d = Math.floor(r / spacing);
-    const range = budget < 0.75 ? 66 : 84;
-    for (let u = a - 52; u <= a + 52; u++)
-      for (let v = d - 52; v <= d + 52; v++) {
+    const range = budget < 0.75 ? 66 : 84, radius = Math.ceil(range / spacing);
+    for (let u = a - radius; u <= a + radius; u++)
+      for (let v = d - radius; v <= d + radius; v++) {
         const bits = hash(u, v, i + 64),
           px = (u + (bits & 255) / 256) * spacing,
           pr = (v + ((bits >> 8) & 255) / 256) * spacing;
@@ -619,27 +638,34 @@ function fringe(parent) {
         if (
           dist < 100 ||
           dist > range * range ||
-          culled(view, px - x, pr - r, dist, 8.2) ||
-          margin(i, px, pr) < 0.64
-        )
-          continue;
-        const mass = band(i, px, pr),
-          chance = (bits >>> 24) / 256;
-        if (chance > recipes[i].density * (0.79 + mass * 0.17) || n >= mesh.instanceMatrix.count)
-          continue;
-        const size = 1.04 + ((bits >>> 16) & 255) * 0.0015;
-        tmp.position.set(px, soil(i, px, pr), -pr);
-        tmp.rotation.set(0, bits * 0.002, 0);
-        tmp.scale.set(size, (0.91 + 0.18 * mass + 0.16 * chance) * recipes[i].height, size);
-        tmp.updateMatrix();
-        mesh.setMatrixAt(n, tmp.matrix);
-        mesh.geometry.attributes.zone.array[n] = tide(i, px, -pr);
-        mesh.setColorAt(
-          n++,
-          i === 1
-            ? color.setRGB(0.84 + 0.14 * mass, 0.94 + 0.1 * mass, 1.04)
-            : color.setRGB(0.94 + 0.21 * mass, 0.92 + 0.12 * mass, 0.92 - 0.16 * mass),
-        );
+          culled(view, px - x, pr - r, dist, 8.2)
+        ) continue;
+        const key = (u & 127) * 128 + (v & 127);
+        const tag = u * 8192 + v, offset = key * 20;
+        if (!ready[key] || keys[key] !== tag) {
+          keys[key] = tag;
+          ready[key] = 1;
+          if (margin(i, px, pr) < 0.64) continue;
+          const mass = band(i, px, pr), chance = (bits >>> 24) / 256;
+          if (chance > density * (0.79 + mass * 0.17)) continue;
+          const size = 1.04 + ((bits >>> 16) & 255) * 0.0015;
+          tmp.position.set(px, soil(i, px, pr), -pr);
+          tmp.rotation.set(0, bits * 0.002, 0);
+          tmp.scale.set(size, (0.91 + 0.18 * mass + 0.16 * chance) * height, size);
+          tmp.updateMatrix();
+          if (i === 1) color.setRGB(0.84 + 0.14 * mass, 0.94 + 0.1 * mass, 1.04);
+          else color.setRGB(0.94 + 0.21 * mass, 0.92 + 0.12 * mass, 0.92 - 0.16 * mass);
+          tmp.matrix.toArray(cells, offset);
+          color.toArray(cells, offset + 16);
+          cells[offset + 19] = tide(i, px, -pr);
+          ready[key] = 2;
+        }
+        if (ready[key] !== 2 || n >= mesh.instanceMatrix.count) continue;
+        if (!mesh.instanceColor) mesh.setColorAt(0, color);
+        const matrix = mesh.instanceMatrix.array, rgb = mesh.instanceColor.array;
+        for (let j = 0; j < 16; j++) matrix[16 * n + j] = cells[offset + j];
+        for (let j = 0; j < 3; j++) rgb[3 * n + j] = cells[offset + 16 + j];
+        mesh.geometry.attributes.zone.array[n++] = cells[offset + 19];
       }
     mesh.count = n;
     if (n)
@@ -769,6 +795,7 @@ export function meadows(scene) {
         current = i;
         quality = -1;
       }
+      if (stamp !== revision) tiles.clear();
       const view = windowOf(camera, i);
       const turned =
         quality < 0 || !cone || Math.abs(cone.a - view.a) > 0.31 || view.angle < cone.angle - 0.06;
@@ -779,7 +806,7 @@ export function meadows(scene) {
         stamp !== revision ||
         Math.hypot(x - anchorX, r - anchorR) > 1.12;
       const dirty = slots[i];
-      if (turned || quality !== budget || Math.hypot(x - oldX, r - oldR) > 6) {
+      if (turned || stamp !== revision || quality !== budget || Math.hypot(x - oldX, r - oldR) > 6) {
         swaths = middle(i, x, r, budget, cone);
         oldX = x;
         oldR = r;

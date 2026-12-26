@@ -28,7 +28,7 @@ void main(){
   return shells.get(side);
 }
 // 掛在原物件底下，矩陣、數量、外框和圖層都讀原物件的，不另存一份。
-class Front extends T.InstancedMesh {
+export class Front extends T.InstancedMesh {
   constructor(source) {
     super(source.geometry, shell(source.material.side), 0);
     this.source = source;

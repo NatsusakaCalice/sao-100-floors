@@ -4,7 +4,7 @@ import { terrainVisibility } from './terrain-visibility.js';
 import { apart } from './apart.js';
 import { limb, fern } from './understory.js';
 import { sandFront, basaltFall } from './landscape.js';
-import { height, rockX, rockY } from './relief.js';
+import { height, rockX, rockY, terrainBlocks } from './relief.js';
 export { height };
 import { spray, green } from './grove.js';
 import { tower } from './layout.js';
@@ -186,7 +186,10 @@ function meadow(i) {
       float sweep=current(vec2(soil.x,-soil.y));
       diffuseColor.rgb*=1.+(.083*sweep+.34*(swell(vec2(soil.x,-soil.y),${vec(gusts[i])})-${(0.31 * gusts[i][2]).toFixed(3)}*min(1.5,breeze)))*smoothstep(11.,53.,distanceToGround);
       }
- diffuseColor.rgb*=mix(.43,1.06,smoothstep(1.,26.,distanceToGround))*(.71+.49*shade);
+ // 雲隙光在坡面掃過，亮處偏暖，陰面留冷色，沿用原本的雲影取樣。
+ float cloud=smoothstep(.24,.76,shade)*smoothstep(16.,105.,distanceToGround);
+ diffuseColor.rgb*=mix(.43,1.06,smoothstep(1.,26.,distanceToGround))*(.69+.46*shade);
+ diffuseColor.rgb*=mix(vec3(.94,.97,1.04),vec3(1.28,1.15,1.02),cloud);
  diffuseColor.rgb+=vec3(.106,.097,.04)*smoothstep(.69,.89,petals)*smoothstep(25.,64.,distanceToGround);
       vec2 markUV=(soil-scuffOrigin)/64.+.5;
       if(scuffZone==${i}.0 && max(abs(markUV.x-.5),abs(markUV.y-.5))<.5){
@@ -243,25 +246,28 @@ function lava() {
 function distantIndex(nx, ny) {
   const idx = [],
     stride = nx + 1;
-  for (let y = 0; y < ny; y += 2)
-    for (let x = 0; x < nx; x += 2) {
-      const a = y * stride + x,
-        b = a + 2 * stride;
-      if (x > 0 && y > 0 && x < nx - 2 && y < ny - 2) idx.push(a, a + 2, b, b, a + 2, b + 2);
-      else {
-        const loop = [a];
-        if (!y) loop.push(a + 1);
-        loop.push(a + 2);
-        if (x === nx - 2) loop.push(a + 2 + stride);
-        loop.push(b + 2);
-        if (y === ny - 2) loop.push(b + 1);
-        loop.push(b);
-        if (!x) loop.push(a + stride);
-        for (let k = 0; k < loop.length; k++)
-          idx.push(a + stride + 1, loop[k], loop[(k + 1) % loop.length]);
-      }
+  const ends = terrainBlocks(nx, ny, 2, (x, y) => {
+    const before = idx.length;
+    const a = y * stride + x,
+      b = a + 2 * stride;
+    if (x > 0 && y > 0 && x < nx - 2 && y < ny - 2) idx.push(a, a + 2, b, b, a + 2, b + 2);
+    else {
+      const loop = [a];
+      if (!y) loop.push(a + 1);
+      loop.push(a + 2);
+      if (x === nx - 2) loop.push(a + 2 + stride);
+      loop.push(b + 2);
+      if (y === ny - 2) loop.push(b + 1);
+      loop.push(b);
+      if (!x) loop.push(a + stride);
+      for (let k = 0; k < loop.length; k++)
+        idx.push(a + stride + 1, loop[k], loop[(k + 1) % loop.length]);
     }
-  return new T.Uint32BufferAttribute(idx, 1);
+    return idx.length - before;
+  });
+  const proxy = new T.Uint32BufferAttribute(idx, 1);
+  proxy.ends = ends;
+  return proxy;
 }
 // 地面的材質不必等地形算好。先做出來，著色器才能提早送去編譯。
 const covers = new Map();
@@ -307,7 +313,7 @@ export function swatches(id, hide) {
     return o;
   });
 }
-function ground(parent, i, field, { index, position, normal, color, uv }) {
+function ground(parent, i, field, { index, ends, position, normal, color, uv }) {
   const geo = new T.BufferGeometry();
   for (const [name, data, n] of [
     ['position', position, 3],
@@ -319,6 +325,7 @@ function ground(parent, i, field, { index, position, normal, color, uv }) {
   geo.setIndex(new T.BufferAttribute(index, 1));
   const mat = cover(i, field);
   const groundMesh = mesh(parent, geo, mat);
+  geo.index.ends = ends;
   groundMesh.userData.full = geo.index;
   groundMesh.userData.thermal = !field && i === 3;
   if (field) surfaces[i] = geo;

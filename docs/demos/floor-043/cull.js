@@ -1,3 +1,4 @@
+import { Front } from './front.js';
 import { T, thrift } from './kit.js';
 import { sparse, ladder, laddered } from './sparse.js';
 import { proxies } from './proxy.js';
@@ -80,9 +81,10 @@ export function instanceCulling(scene) {
     if (books.has(mesh)) return books.get(mesh);
     const { geometry: geo, material } = mesh,
       { matrix, color } = mesh.userData.whole ?? { matrix: mesh.instanceMatrix.array, color: mesh.instanceColor?.array };
-    // 自己管理名單的，以及先寫深度的大樹岩壁，照原樣畫。
+    // 大樹、岩壁的深度預繪與顏色共用同一批可見實例。動態物件仍自行管理。
+    const layered = mesh.children.length === 1 && mesh.children[0] instanceof Front && material.userData?.local;
     const usable =
-      !mesh.userData.live && mesh.frustumCulled && !mesh.morphTexture && !geo.isInstancedBufferGeometry && !Array.isArray(material) && !mesh.children.length;
+      !mesh.userData.live && mesh.frustumCulled && !mesh.morphTexture && !geo.isInstancedBufferGeometry && !Array.isArray(material) && (!mesh.children.length || layered);
     if (!usable) {
       books.set(mesh, null);
       return null;
@@ -201,6 +203,12 @@ export function instanceCulling(scene) {
     // 間接光只認原件。
     mesh.userData.live = mesh.userData.lively = true;
     mesh.layers.mask = 0;
+    if (source.children[0] instanceof Front) {
+      const depth = new Front(mesh);
+      depth.matrixAutoUpdate = depth.matrixWorldAutoUpdate = false;
+      depth.matrixWorld.copy(mesh.matrixWorld);
+      mesh.add(depth);
+    }
     root.add(mesh);
     const pool = { key, mesh, merge, tinted, framed: merge && !!source.material.userData.framed, room: 0, size: 0, shown: new Int32Array(0), have: 0, list: new Int32Array(64), n: 0, weight: weigh(geo), owners: new Set(), kin: null, order: [], used: 0, echo: false };
     pools.set(key, pool);
@@ -239,6 +247,7 @@ export function instanceCulling(scene) {
       fresh = (size) => new T.InstancedBufferAttribute(new Float32Array(n * size), size).setUsage(T.DynamicDrawUsage);
     mesh.dispose();
     mesh.instanceMatrix = fresh(16);
+    if (mesh.children[0] instanceof Front) mesh.children[0].instanceMatrix = mesh.instanceMatrix;
     if (pool.tinted) mesh.instanceColor = fresh(3);
     if (pool.framed) mesh.geometry.setAttribute('frame', fresh(4));
     pool.size = n;
@@ -264,8 +273,11 @@ export function instanceCulling(scene) {
     const to = mesh.instanceMatrix.array,
       hue = mesh.instanceColor?.array,
       frame = pool.framed ? mesh.geometry.attributes.frame : null;
+    let end = n;
+    if (n === have && first > 0)
+      while (end > first && list[end - 1] === shown[end - 1]) end--;
     let b = null;
-    for (let i = first, slot = 0; i < n; i++) {
+    for (let i = first, slot = 0; i < end; i++) {
       // 名單按批次排列，換批時才查一次。
       while (!b || list[i] < b.id || list[i] >= b.id + b.total) b = pool.order[slot++];
       const from = b.local && !pool.merge ? b.local : b.world,
@@ -276,8 +288,10 @@ export function instanceCulling(scene) {
     }
     for (const attr of [mesh.instanceMatrix, mesh.instanceColor, frame]) {
       if (!attr) continue;
+      const begin = Math.min(first * attr.itemSize, attr.updateRanges[0]?.start ?? Infinity);
+      const stop = attr.updateRanges.length ? n : end;
       attr.clearUpdateRanges();
-      attr.addUpdateRange(first * attr.itemSize, (n - first) * attr.itemSize);
+      attr.addUpdateRange(begin, stop * attr.itemSize - begin);
       attr.needsUpdate = true;
     }
   }
@@ -359,7 +373,7 @@ export function instanceCulling(scene) {
   const open = (set) => {
     for (const pool of set.values()) {
       pool.n = 0;
-      pool.order = [];
+      pool.order.length = 0;
       pool.echo = false;
     }
   };
@@ -397,16 +411,18 @@ export function instanceCulling(scene) {
       let k = i - 1;
       while (k >= 0 && !kin[k].n) k--;
       if (k < 0 || kin[k].owners.size > 1 || from.n * (kin[k].weight - from.weight) > CALL) continue;
-      const to = kin[k],
-        whole = new Int32Array(to.n + from.n);
-      whole.set(to.list.subarray(0, to.n));
-      whole.set(from.list.subarray(0, from.n), to.n);
-      to.list = whole;
-      to.n = whole.length;
+      const to = kin[k], size = to.n + from.n;
+      if (size > to.list.length) {
+        const grown = new Int32Array(Math.max(size, to.list.length * 2));
+        grown.set(to.list);
+        to.list = grown;
+      }
+      to.list.set(from.list.subarray(0, from.n), to.n);
+      to.n = size;
       to.order.push(...from.order);
       to.echo ||= from.echo;
       from.n = 0;
-      from.order = [];
+      from.order.length = 0;
       from.echo = false;
     }
   }

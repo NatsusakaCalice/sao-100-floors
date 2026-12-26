@@ -2,13 +2,29 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import * as T from '../floor-041/three.module.min.js';
+import { terrainBlocks } from './relief.js';
 import { terrainVisibility } from './terrain-visibility.js';
-import { town, shops, index, townView } from './town-plan.js';
+import { town, nearbyLots, shops, index, townView } from './town-plan.js';
 import { shopLots } from './lots.js';
-import { screenBudget, shareGovernor } from './viewer-performance.js';
+import { cadence, screenBudget, shareGovernor } from './viewer-performance.js';
 
 assert.equal(town.length, 3275);
 assert.equal(index.size, town.length);
+// 以舊版逐棟查詢為基準，負座標、街角與距離臨界點也不得漏選。
+const near = nearbyLots();
+for (const q of [town[0], ...town.filter((_, i) => i % 41 === 0)]) {
+  for (const offset of [0, 52, 112, 152, 168]) {
+    const x = q.east + offset, z = q.south, found = [];
+    near(x, z, (i, d) => found.push([i, d]));
+    const expected = [];
+    for (const [i, site] of town.entries()) {
+      const d = Math.hypot(site.east - x, site.south - z);
+      if (d <= (site.type === 5 ? 168 : site.type !== 4 ? 112 : site.id.startsWith('P') ? 152 : 52))
+        expected.push([i, d]);
+    }
+    assert.deepEqual(found.sort((a, b) => a[0] - b[0]), expected);
+  }
+}
 assert.equal(town.filter((q) => q.type === 4).length, 851);
 assert.equal(shops.length, 300);
 assert.equal(shopLots.length, 284);
@@ -32,6 +48,29 @@ for (const [width, height, q, budget, mobile, limit] of [
   assert(Math.floor(width * dpr) * Math.floor(height * dpr) <= limit);
 }
 
+for (const hz of [60, 90, 120, 144]) {
+  for (const fps of [25, 60]) {
+    const due = cadence();
+    let draws = 0;
+    for (let n = 0; n < hz * 10; n++) if (due(n * 1000 / hz, fps)) draws++;
+    assert.equal(draws, fps * 10);
+    assert(due(60000, fps));
+    assert(!due(60001, fps));
+    assert(due(60002, fps, true));
+  }
+}
+for (const [nx, ny] of [[228, 228], [324, 398]]) {
+  for (const stride of [1, 2]) {
+    const seen = new Uint8Array(nx * ny);
+    const ends = terrainBlocks(nx, ny, stride, (x, y) => {
+      assert(x < nx && y < ny && !(x % stride || y % stride));
+      assert.equal(seen[y * nx + x]++, 0);
+      return 6;
+    });
+    assert.equal(ends.at(-1), (6 * nx * ny) / (stride * stride));
+    assert.equal(seen.reduce((a, b) => a + b), (nx * ny) / (stride * stride));
+  }
+}
 const clip = terrainVisibility();
 const camera = new T.PerspectiveCamera(56, 1.5, 0.1, 1600);
 const geo = new T.PlaneGeometry(1200, 1200, 80, 80).rotateX(-Math.PI / 2);
@@ -56,7 +95,13 @@ for (const source of [data.full, coarse, data.full]) {
     const a = (j * Math.PI) / 12;
     camera.lookAt(160 * Math.sin(a), 0, 160 * Math.cos(a));
     camera.updateMatrixWorld();
+    const before = data.buffer?.array.slice();
+    data.buffer?.clearUpdateRanges();
     clip(rows, camera, j === 0);
+    if (before) {
+      const first = data.buffer.updateRanges[0]?.start ?? geo.drawRange.count;
+      assert.deepEqual(data.buffer.array.subarray(0, first), before.subarray(0, first));
+    }
     const count = geo.drawRange.count,
       version = geo.index.version;
     assert(mesh.visible && count > 0 && count < source.count);
@@ -87,6 +132,12 @@ function drive(cost, { frames = 900, labour = 6, quality = 'auto', governor = sh
 }
 const pixels = (full) => (share) => full * share * share;
 assert.equal(drive(pixels(14)).low, 1, '跑得動就不降');
+assert(drive(pixels(22)).low < 1, '持續慢於 50 FPS 時嘗試降低像素負擔');
+{
+  const { governor } = drive(pixels(60));
+  governor.ease();
+  assert.equal(governor.next(0, 0, 'high'), 1, '單幀切換高畫質也要立刻回到全解析度');
+}
 assert(drive(pixels(26)).low < 1, '快慢幀交錯也要降');
 assert.equal(drive(pixels(60)).share, 0.65, '很吃力時降到底');
 assert.equal(drive(pixels(60), { quality: 'high' }).low, 1, '高畫質不降');
@@ -117,4 +168,4 @@ for (const file of readdirSync(here).filter((f) => f.endsWith('.js'))) {
     assert(!/^\s*(get|set) \w+\(/m.test(code.slice(i, end)), file + ' 用 Object.assign 複製了 get 或 set');
   }
 }
-console.log('PASS', town.length, 'addresses and trees,', draws, 'terrain views, 5 pixel budgets, 9 quality rules');
+console.log('PASS', town.length, 'addresses and trees,', draws, 'terrain views, 5 pixel budgets, spatial queries, 4 refresh rates and quality rules');
