@@ -9,7 +9,7 @@ name_zh: "第 93 層：未曉櫻庭與守誓騎士城"
 name_en: "Floor 93: The Undawned Sakura Court & Oathkeep"
 status: "draft"
 ai_assisted: true
-ai_role: "依層主 2026-12-24 同意的方向，把試玩版量到的位置整理成座標，並替沒有座標的地點提案；路石的位置與庭門的尺寸照試玩版補上；已由層主逐字審校"
+ai_role: "依層主 2026-12-24 同意的方向，把試玩版量到的位置整理成座標，並替沒有座標的地點提案；路石的位置、庭門與暖廳的尺寸照試玩版補上；已由層主逐字審校"
 human_curator: "@NatsusakaCalice"
 human_reviewed: true
 
@@ -87,7 +87,7 @@ zones:
       - { id: "forge", name_zh: "黑鋼鍛造區", at: { x: -128, y: -320 }, radius_m: 22 }
       - { id: "graveyard", name_zh: "無名騎士墓園", at: { x: 95, y: -198 }, radius_m: 22, note: "十二座碑排成半圓，在北半邊。" }
       - { id: "south-lookout", name_zh: "南城牆望台", at: { x: 48, y: -502, z: 7 }, size_m: { x: 31, y: 17 } }
-      - { id: "warm-hall", name_zh: "暖廳", at: { x: -30, y: -232 }, size_m: { x: 24, y: 40 }, provisional: true, note: "靠近主管線。最冷的夜裡，醒著的人都進得來。" }
+      - { id: "warm-hall", name_zh: "暖廳", at: { x: -30, y: -231 }, size_m: { x: 23, y: 47 }, height_m: 65, note: "全城最高的房子，靠近主管線。南端是半圈八角形，五扇彩窗朝著廣場，上面是尖塔。門在東側，試玩版還不能進去；南面的前庭走得到。最冷的夜裡，醒著的人都進得來。" }
       - { id: "main-valve", name_zh: "總閥門", at: { x: -18, y: -132, z: -3 }, provisional: true, note: "在檢修溝裡。" }
       - { id: "inn", name_zh: "旅店", at: { x: 38, y: -350 }, size_m: { x: 18, y: 14 }, provisional: true }
       - { id: "supply-shop", name_zh: "補給鋪", at: { x: 20, y: -376 }, size_m: { x: 12, y: 10 }, provisional: true }
@@ -129,7 +129,7 @@ zones:
       - { id: "court-gate", name_zh: "庭門", at: { x: 0, y: 444 }, door_height_m: 14, sword_height_m: 19, note: "兩扇門是一對收攏的羽翼，上方用細根吊著一圈花，線很細，遠看像浮著。門的兩側各插著一把劍，被樹根纏住：西邊那把是透明的晶體，裡面亮著，像「未央」；東邊那把是黑鋼，沒有光，像「負曉」。上方的兩個旗扣是空的。有人走近，門就往裡打開；進去之後關上。" }
       - { id: "blacksteel-stakes", name_zh: "十二根黑鋼樁", at: { x: 0, y: 480 }, ring_radius_m: 30 }
       - { id: "root-wall", name_zh: "根壁", at: { x: 0, y: 480 }, ring_radius_m: 39 }
-      - { id: "sleeping-tree", name_zh: "巨櫻的樹幹", at: { x: 0, y: 522 }, radius_m: 4.6, note: "和根壁重疊 1.6 m 是刻意的，樹幹嵌在根壁裡。" }
+      - { id: "sleeping-tree", name_zh: "巨櫻的樹幹", at: { x: 0, y: 522 }, radius_m: 4.6, note: "和根壁重疊 1.6 m 是刻意的，樹幹嵌在根壁裡。樹上的花結著霜，是藍白色。" }
 
   - id: "sakura-mountain"
     sub_zone_id: "floor-093-sakura-mountain"
