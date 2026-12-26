@@ -30,7 +30,7 @@ import { limestone, bronze, brass, pavement } from './artisan.js';
 import { green, spray, crown } from './grove.js';
 import { fern } from './understory.js';
 import { verdure, crownClump } from './verdure.js';
-import { town, streetsOfWard } from './town-plan.js';
+import { town, nearbyLots, streetsOfWard } from './town-plan.js';
 import { board } from './plaque.js';
 
 import { furnish } from './town-use.js';
@@ -484,7 +484,7 @@ export function neighborhoods(scene) {
     blocksBatch = new Batch(),
     roads = new Batch(),
     trees = new Batch();
-  const treeRefs = [];
+  const treeRefs = [], closeTrees = new Set();
   for (const q of town) {
     const f = frame(blocksBatch, q);
     if (q.type === 4) {
@@ -515,13 +515,17 @@ export function neighborhoods(scene) {
   }
   const compact = (m) => {
     const { matrix, color } = m.userData.whole;
-    let n = 0;
-    m.userData.absent.forEach((gone, i) => {
-      if (gone) return;
-      m.instanceMatrix.array.set(matrix.subarray(i * 16, i * 16 + 16), n * 16);
-      m.instanceColor.array.set(color.subarray(i * 3, i * 3 + 3), n * 3);
-      n++;
-    });
+    let n = 0, first = 0;
+    const absent = m.userData.absent;
+    for (let i = 0; i <= absent.length; i++) {
+      if (i < absent.length && !absent[i]) continue;
+      if (first < i) {
+        m.instanceMatrix.array.set(matrix.subarray(first * 16, i * 16), n * 16);
+        m.instanceColor.array.set(color.subarray(first * 3, i * 3), n * 3);
+        n += i - first;
+      }
+      first = i + 1;
+    }
     m.count = n;
     m.instanceMatrix.clearUpdateRanges();
     m.instanceColor.clearUpdateRanges();
@@ -533,23 +537,21 @@ export function neighborhoods(scene) {
     wanted = null,
     queue = [];
   // 每棟樓按遠近各建一次就留著，走回來直接用。
-  const lots = new Map();
+  const lots = new Map(), near = nearbyLots();
   function choose(p, individual) {
     wanted = new Set();
+    closeTrees.clear();
     queue = [];
-    for (const [n, q] of town.entries()) {
-      const d = Math.hypot(q.east - p.x, q.south - p.z);
-      const isRingTree = q.type === 4 && q.id.startsWith('P');
-      const isArcade = q.type === 5;
-      const limit = isArcade ? 168 : isRingTree ? 152 : q.type === 4 ? 52 : 112;
-      if (d > limit) continue;
+    near(p.x, p.z, (n, d) => {
+      const q = town[n];
+      if (q.type === 4) closeTrees.add(q);
       const level = q.type === 4 ? 0 : d < 32 ? 0 : d < 42 ? 1 : d < 56 ? 2 : 3,
         name = n + '/' + level + (individual ? 'i' : '');
       wanted.add(name);
-      if (!lots.has(name)) queue.push([name, q, d, individual]);
-    }
+      if (!lots.has(name)) queue.push([name, q, d, individual, n]);
+    });
     // 由近到遠。從尾端取用。
-    queue.sort((a, b) => b[2] - a[2]);
+    queue.sort((a, b) => b[2] - a[2] || a[4] - b[4]);
   }
   function build([name, q, d, individual]) {
     const b = new Batch(),
@@ -608,8 +610,7 @@ export function neighborhoods(scene) {
     for (const m of foliage.children) {
       const gone = m.userData.absent.fill(0);
       for (const [i, [q, start]] of treeRefs.entries()) {
-        const treeLimit = q.id.startsWith('P') ? 152 : 52;
-        if (Math.hypot(q.east - lastX, q.south - lastZ) > treeLimit) continue;
+        if (!closeTrees.has(q)) continue;
         // 每批有自己的外殼，認頂點資料才知道是不是葉簇。
         if (m.geometry.attributes.position === crownClump.attributes.position) gone.fill(1, start, start + 8);
         else gone[i] = 1;

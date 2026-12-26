@@ -1,3 +1,16 @@
+// 以累計時間排程，避免 16.6 ms 被當作漏幀。落後一整幀就從當下重排。
+export function cadence() {
+  let next = 0, rate = 0;
+  return (now, fps, forced = false) => {
+    const step = 1000 / fps;
+    if (forced || fps !== rate || now >= next + step) next = now;
+    if (now + 0.4 < next) return false;
+    next += step;
+    rate = fps;
+    return true;
+  };
+}
+
 // 只調整 WebGL 畫布。文字、按鈕依舊使用 CSS 像素。
 export function screenBudget(
   w,
@@ -39,7 +52,12 @@ export function shareGovernor() {
   return {
     // 換畫質、改視窗大小或切回分頁後重新累計。
     ease() {
-      pressure = 0;
+      pressure = load = trial.hold = 0;
+      if (trial.left) notch -= trial.step;
+      trial.left = 0;
+      trial.wait = 2;
+      mean = 0.017;
+      patience = 90;
     },
     next(dt, labour, quality) {
       if (quality === 'high') return 1;
@@ -62,12 +80,12 @@ export function shareGovernor() {
       trial.hold = Math.max(0, trial.hold - dt);
       // 卡在程式運算時，降低解析度沒有幫助，只在顯示卡跟不上時調整。
       if (load > mean * 600) return SHARES[notch];
-      if (mean > 0.0235) {
+      if (mean > 0.020) {
         if (pressure <= 0) slow.sum = slow.count = 0;
         slow.sum += dt;
         slow.count++;
       }
-      pressure = mean > 0.0235 ? Math.max(0, pressure) + mean * 60 : mean < 0.0185 ? Math.min(0, pressure) - 1 : pressure * 0.9;
+      pressure = mean > 0.020 ? Math.max(0, pressure) + mean * 60 : mean < 0.0185 ? Math.min(0, pressure) - 1 : pressure * 0.9;
       if (pressure > 40 && notch < SHARES.length - 1 && !trial.hold) {
         // 剛調高就又撐不住，下次等久一點再試。
         patience = Math.min(1800, patience * 2);
@@ -99,12 +117,13 @@ export function performanceMeter(renderer) {
     updated = -Infinity;
   return {
     read: () => ({ ...snapshot }),
-    record(view, quality, budget, main) {
+    record(view, quality, budget, main, share) {
       const { calls, triangles } = info.render;
       Object.assign(snapshot, {
         view,
         quality,
         budget,
+        share,
         width: canvas.width,
         height: canvas.height,
         mainCalls: main?.calls ?? calls,
@@ -121,7 +140,7 @@ export function performanceMeter(renderer) {
       updated = now;
       hud.dataset.view = view;
       hud.textContent = [
-        view + '  ' + canvas.width + '×' + canvas.height + '  ' + quality + ' ×' + budget,
+        view + '  ' + canvas.width + '×' + canvas.height + '  ' + quality + ' ×' + budget + '  Render ' + Math.round(share * 100) + '%',
         'Main ' + snapshot.mainCalls + ' / ' + snapshot.mainTriangles,
         'Total ' + calls + ' / ' + triangles,
         'Tex ' + snapshot.textures + '  Geo ' + snapshot.geometries + '  GL ' + snapshot.programs,

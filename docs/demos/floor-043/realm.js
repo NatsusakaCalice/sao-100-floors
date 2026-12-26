@@ -182,7 +182,7 @@ export function realmScenes(scene, landforms) {
       fx(i, x, p.y, r, budget, reset),
     );
   }
-  function hit(i, h, animate) {
+  function hit(i, h, animate, landmarks = true) {
     if (
       !Number.isInteger(i) ||
       !worlds[i] ||
@@ -204,8 +204,9 @@ export function realmScenes(scene, landforms) {
     let count = 0;
     if (h.kind !== 'step') {
       count += clusters.hit(i, h);
-      const n = Math.max(1, Math.ceil(len / 1.6));
-      for (let k = 0; k <= (len ? n : 0); k++)
+      // 步行時大樹和礦柱仍有碰撞，只折斷路旁的花草和小灌叢。
+      const n = landmarks ? Math.max(1, Math.ceil(len / 1.6)) : 0;
+      for (let k = 0; landmarks && k <= (len ? n : 0); k++)
         count += landforms.at(
           worlds[i],
           {
