@@ -87,15 +87,15 @@ padding:6px 12px;text-align:right}
 border:1px solid rgba(150,200,255,.5);border-radius:4px;padding:6px 12px;
 font-size:12px;letter-spacing:.15em;font-family:inherit}
 #sysbtns button:hover{background:rgba(60,110,180,.45)}
-#note{right:12px;bottom:12px;font-size:11px;opacity:.78;text-align:right;line-height:1.6;
+#note{right:12px;bottom:56px;/* 避開右下觀測塔浮動連結 */font-size:11px;opacity:.78;text-align:right;line-height:1.6;
 text-shadow:0 1px 3px #000;max-width:46vw}
-#banner{top:36%;left:50%;transform:translate(-50%,-50%);text-align:center;opacity:0;
-transition:opacity .45s;white-space:nowrap;z-index:7}
+#banner{top:40%;left:50%;transform:translate(-50%,-50%);text-align:center;opacity:0;
+transition:opacity .45s;white-space:normal;width:min(92vw,760px);padding:6px 12px;z-index:7;pointer-events:none}
 #banner .rule{height:1px;margin:10px auto;width:min(560px,86vw);
 background:linear-gradient(90deg,transparent,rgba(170,215,255,.95),transparent)}
-#bannerMain{font-size:38px;letter-spacing:.42em;text-indent:.42em;font-weight:700;
+#bannerMain{font-size:38px;line-height:1.3;letter-spacing:.32em;text-indent:.32em;font-weight:700;overflow-wrap:anywhere;
 text-shadow:0 0 20px rgba(120,190,255,.95),0 2px 6px #000}
-#bannerSub{font-size:14px;letter-spacing:.3em;text-indent:.3em;opacity:.92;
+#bannerSub{font-size:14px;line-height:1.55;margin-top:8px;letter-spacing:.22em;text-indent:.22em;opacity:.95;overflow-wrap:anywhere;
 text-shadow:0 1px 5px #000}
 #gateCount{top:19%;left:50%;transform:translate(-50%,-50%);text-align:center;z-index:6;
 font-family:ui-monospace,Consolas,monospace;font-weight:700;font-size:64px;color:#fff3c4;
@@ -106,9 +106,10 @@ text-shadow:0 0 26px rgba(255,190,70,.95),0 3px 8px #000;opacity:0;transition:op
 #bossbars{top:138px;left:50%;transform:translateX(-50%);width:min(560px,92vw);
 text-align:center;opacity:0;transition:opacity .5s;z-index:6}
 #bossName{font-size:15px;letter-spacing:.5em;text-indent:.5em;font-weight:700;
-text-shadow:0 0 12px rgba(255,120,60,.8),0 2px 5px #000;margin-bottom:5px}
-.bossbar{height:11px;margin:3px 0;background:rgba(10,10,16,.62);
-border:1px solid rgba(255,190,140,.65);transform:skewX(-14deg);overflow:hidden}
+text-shadow:0 0 12px rgba(255,120,60,.8),0 2px 5px #000;margin-bottom:3px}
+#bossMeta{display:inline-block;font-size:12px;letter-spacing:.18em;font-weight:700;color:#ffe9c4;background:rgba(8,10,18,.72);border:1px solid rgba(255,205,160,.55);border-radius:999px;padding:2px 12px;margin-bottom:5px;text-shadow:0 1px 3px #000}
+.bossbar{height:13px;margin:3px 0;background:rgba(5,6,12,.78);
+border:1px solid rgba(255,205,160,.9);box-shadow:0 1px 5px rgba(0,0,0,.55);transform:skewX(-14deg);overflow:hidden}
 .bossbar>div{height:100%;width:100%;transition:width .55s cubic-bezier(.2,.9,.25,1);
 background:linear-gradient(90deg,#ff5a2e,#ffb03a 60%,#ffe29a);
 box-shadow:inset 0 1px 0 rgba(255,255,255,.65)}
@@ -146,7 +147,7 @@ background:rgba(60,44,10,.42);font-size:15px;letter-spacing:.2em;display:none;fo
 body.touch #stick,body.touch #atk{display:block}
 body.touch #note{display:none}
 @media (max-width:680px){
-#phase{font-size:15px}#bannerMain{font-size:24px}#gateCount{font-size:44px}
+#phase{font-size:15px}#bannerMain{font-size:22px;letter-spacing:.2em;text-indent:.2em}#bannerSub{font-size:12px;letter-spacing:.14em;text-indent:.14em}#gateCount{font-size:44px}
 #stats{font-size:11px;bottom:8px;left:8px}.bar{width:82px}
 #minimap canvas{width:104px;height:65px}
 #objective{font-size:12px;top:86px}#bossbars{top:126px}
@@ -180,7 +181,7 @@ HP<span class="bar"><div id="hpfill" style="width:100%"></div></span><br>
 </div>
 <div class="hud" id="note">時間壓縮 1 秒 = 1 分鐘（全循環 120 秒）<br>
 WASD / 方向鍵移動 · Shift 衝刺 · Space 攻擊核心 · P 暫停</div>
-<div class="hud" id="bossbars"><div id="bossName">守 晷 者 · THE GNOMON WARDEN</div></div>
+<div class="hud" id="bossbars"><div id="bossName">守 晷 者 · THE GNOMON WARDEN</div><div id="bossMeta">核心命中 0/3 · HP 5.0 / 5 條</div></div>
 <div class="hud" id="gateCount"><small>校準石門窗口</small><span id="gateNum">18</span></div>
 <div class="hud" id="banner"><div class="rule"></div><div id="bannerMain"></div>
 <div id="bannerSub"></div><div class="rule"></div></div>
@@ -245,7 +246,7 @@ const TOWN={x:210,y:790},GATE={x:1420,y:300};
 const STONES=[[420,300,34],[640,210,28],[860,330,40],[1080,220,30],[1250,430,36],
 [520,560,30],[780,620,42],[1020,580,32],[300,470,26],[1180,720,30],
 [680,830,28],[920,850,34]];
-const MARKS=[{x:640,y:210},{x:860,y:330},{x:1080,y:220}];
+const MARKS=[{x:640,y:210,r:28},{x:860,y:330,r:40},{x:1080,y:220,r:30}];/* r 與 STONES 對應刻痕石一致 */
 const ARENA={x:800,y:500,r:330};
 const GATE_PERIOD=45,GATE_OPEN=18;
 /* 統一數值（2D/3D 共用定稿，改一處須同步另一版與 README）：
@@ -485,8 +486,9 @@ const bossBarEls=[];
 for(let i=0;i<5;i++){const d=document.createElement('div');d.className='bossbar';
 d.innerHTML='<div></div>';$('bossbars').appendChild(d);bossBarEls.push(d.firstChild);}
 function updateBossBars(){
-const frac=clamp((3-S.boss.hits)/3,0,1)*5;
-bossBarEls.forEach((el,i)=>{el.style.width=(clamp(frac-(4-i),0,1)*100)+'%';});
+const remain=clamp(5-S.boss.hits*(5/3),0,5);/* 與 3D 一致：由最下條開始扣 */
+bossBarEls.forEach((el,i)=>{el.style.width=(clamp(remain-i,0,1)*100)+'%';});
+$('bossMeta').textContent=`核心命中 ${S.boss.hits}/3 · HP ${remain.toFixed(1)} / 5 條`;
 $('bossbars').style.opacity=(S.scene==='boss')?1:0;}
 
 /* ---------- 輸入 ---------- */
@@ -537,8 +539,9 @@ return Math.hypot(px-(s.x1+dx*k),py-(s.y1+dy*k));}
 function inAnyShadow(px,py,sun,night){if(night)return true;
 for(const[sx,sy,r]of STONES)if(distSeg(px,py,shadowSeg(sx,sy,r,sun))<r*1.15)return true;
 return distSeg(px,py,shadowSeg(GATE.x,GATE.y,46,sun))<52;}
-function markTip(m,sun){const r=30;return{x:m.x+Math.cos(sun.ang)*r*sun.len,
-y:m.y+Math.sin(sun.ang)*r*sun.len};}
+function markTip(m,sun){/* 金環中心至少離石心 r+34，正午短影時不與石頭碰撞圈（r*.8）重疊 */
+const d=Math.max(m.r*sun.len,m.r+34);
+return{x:m.x+Math.cos(sun.ang)*d,y:m.y+Math.sin(sun.ang)*d};}
 function targetPos(sun){
 if(S.scene==='boss')return{x:ARENA.x,y:ARENA.y};
 if(S.stage===0)return markTip(MARKS[S.markIdx],sun);
@@ -683,7 +686,7 @@ color:`rgba(240,220,175,${.16+pal.noonF*.2})`,size:1.6+Math.random()*1.8,grav:0}
 /* 階段流程 */
 if(S.scene==='field'&&S.stage===0){
 const tip=markTip(MARKS[S.markIdx],sun);
-if(Math.hypot(S.px-tip.x,S.py-tip.y)<46){S.markHold+=dt;
+if(Math.hypot(S.px-tip.x,S.py-tip.y)<36){S.markHold=Math.min(CAL_HOLD,S.markHold+dt);
 if(Math.random()<.4)spawnP({x:tip.x+(Math.random()*70-35),y:tip.y+26,
 vx:0,vy:-46-Math.random()*40,life:.7,maxLife:.7,color:'rgba(255,215,106,.8)',size:2.4,grav:0});
 if(S.markHold>=CAL_HOLD){const done=S.markIdx;S.markIdx++;S.markHold=0;
@@ -839,9 +842,9 @@ ctx.restore();
 
 drawEdgeArrow(sun,pal);
 /* 熱壓紅暈＋正午熱浪邊緣脈動 */
-const heatA=S.heat>=3?(S.heat-2)/3*.34:0;
+const heatA=S.heat>=3?(S.heat-2)/3*.24:0;/* 紅暈只壓邊緣，不蓋角色 */
 const noonA=pal.noonF*(.10+.05*Math.sin(S.wall*3.4));
-if(heatA+noonA>.01){const rg=ctx.createRadialGradient(W/2,H/2,H*.3,W/2,H/2,H*.78);
+if(heatA+noonA>.01){const rg=ctx.createRadialGradient(W/2,H/2,H*.42,W/2,H/2,H*.82);
 rg.addColorStop(0,'rgba(255,70,20,0)');
 rg.addColorStop(1,`rgba(255,70,20,${heatA+noonA})`);
 ctx.fillStyle=rg;ctx.fillRect(0,0,W,H);}
@@ -892,7 +895,7 @@ drawTown(pal,night);
 
 /* 刻痕石目標：影線尖端光圈＋校準進度環 */
 if(S.stage===0){const tip=markTip(MARKS[S.markIdx],sun);
-const pulse=40+Math.sin(S.wall*4.6)*6;
+const pulse=34+Math.sin(S.wall*4.6)*5;/* 金環半徑與判定 36 對齊 */
 const beam=ctx.createRadialGradient(tip.x,tip.y,0,tip.x,tip.y,pulse*1.9);
 beam.addColorStop(0,'rgba(255,225,150,.4)');beam.addColorStop(1,'rgba(255,225,150,0)');
 ctx.fillStyle=beam;ctx.beginPath();ctx.arc(tip.x,tip.y,pulse*1.9,0,7);ctx.fill();
@@ -903,9 +906,9 @@ ctx.beginPath();ctx.arc(tip.x,tip.y,pulse+9+Math.sin(S.wall*4.6)*3,0,7);ctx.stro
 /* 進度環 */
 if(S.markHold>0){ctx.strokeStyle='#fff6d8';ctx.lineWidth=6;ctx.lineCap='round';
 ctx.beginPath();ctx.arc(tip.x,tip.y,pulse,-Math.PI/2,
--Math.PI/2+Math.PI*2*clamp(S.markHold/1.2,0,1));ctx.stroke();
+-Math.PI/2+Math.PI*2*clamp(S.markHold/CAL_HOLD,0,1));ctx.stroke();
 ctx.fillStyle='#fff6d8';ctx.font='700 15px sans-serif';ctx.textAlign='center';
-ctx.fillText(Math.round(S.markHold/1.2*100)+'%',tip.x,tip.y+5);}
+ctx.fillText(Math.min(100,Math.round(S.markHold/CAL_HOLD*100))+'%',tip.x,tip.y+5);}
 ctx.fillStyle='#ffd76a';ctx.font='700 15px sans-serif';ctx.textAlign='center';
 ctx.fillText(`刻痕 ${S.markIdx+1}`,tip.x,tip.y-pulse-14);}
 
@@ -1179,9 +1182,12 @@ ctx.fillStyle=rgb(pal.shadow,.34*(1-pal.nightF*.5));
 ctx.beginPath();ctx.ellipse(16*clamp(sun.len/3,.5,1.7),0,
 19*clamp(sun.len/2.6,.55,1.9),6.4,0,0,7);ctx.fill();ctx.restore();
 drawFigure(x,y,S.face,S.walk);
-if(S.heat>=3){ctx.fillStyle='rgba(255,130,46,.96)';ctx.font='700 14px sans-serif';
-ctx.textAlign='center';ctx.shadowColor='rgba(0,0,0,.6)';ctx.shadowBlur=4;
-ctx.fillText('熱壓!',x,y-54+Math.sin(S.wall*6)*2);ctx.shadowBlur=0;}
+if(S.heat>=3){/* 警告牌移到角色右上外圍，不蓋頭身 */
+const hx=x+42,hy=y-58+Math.sin(S.wall*6)*2;
+ctx.fillStyle='rgba(70,18,6,.82)';ctx.strokeStyle='rgba(255,150,80,.9)';ctx.lineWidth=1;
+ctx.beginPath();ctx.roundRect(hx-27,hy-13,54,22,11);ctx.fill();ctx.stroke();
+ctx.fillStyle='#ffb37a';ctx.font='700 13px sans-serif';ctx.textAlign='center';
+ctx.fillText('熱壓!',hx,hy+3);}
 }
 
 /* 目標方向指示（畫面邊緣箭頭） */
