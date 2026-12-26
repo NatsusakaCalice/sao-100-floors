@@ -205,7 +205,11 @@ export function createEvents({
       sfx('wake', { gain: 0.6 });
       hud.num('+' + Math.round(FINALE.breath * 100), p.x, 2.2, p.z, '#8ff2b0', true);
     },
-    wild: () => sfx('roots', { gain: 0.5 }),
+    // 石板多半在她露出破綻時亮起來，那時畫面寫著「快進攻」：換一句，叫人打完一招就走
+    wild: () => {
+      sfx('roots', { gain: 0.5 });
+      if (game().boss.state === 'stagger') say(t('say.stagger'), t('b4.slabSub'), 1.8);
+    },
     erupt: () => sfx('burst', { gain: 0.5 }),
     shield: () => {
       sfx('guard');

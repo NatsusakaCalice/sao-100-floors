@@ -453,7 +453,7 @@ test('失控的主根：躲開也要記一次；被打中的那一輪不另外�
         },
         set() {},
       };
-    for (let i = 0; i < 90; i++) {
+    for (let i = 0; i < (CFG.moves.wild.tele + 0.5) / T; i++) {
       stepWild(g, T, A);
       if (!stay) p.x = at.x + 20;
     }
@@ -462,6 +462,99 @@ test('失控的主根：躲開也要記一次；被打中的那一輪不另外�
     assert.equal(s.hit > 0, stay);
     assert.equal(s.n, s.avoid + s.hit);
   }
+});
+// 層主 2026-12-26：原本她收招 1.4 秒後石板才亮、再 1 秒破土，正好在她的破綻中間，劍技還沒收完，看到也躲不掉
+test('失控的主根：她一收招就亮，打完最長的一招還走得開', () => {
+  const W = FINALE.wild,
+    tele = CFG.moves.wild.tele,
+    long = Math.max(...Object.values(CFG.skills).map(s => s.t));
+  // 看到她收招才出手（0.25 秒），打完之後還有時間按閃避
+  assert.ok(W.after + tele - (0.25 + long) >= 0.3, `只剩 ${(W.after + tele - 0.25 - long).toFixed(2)} 秒`);
+  let safe = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const g = last(),
+      b = g.boss,
+      p = g.player,
+      log = [];
+    g.rnd = B_seed(seed * 97);
+    Object.assign(b, { state: 'art', t: 0, dur: 9, bar: 3, hp: b.max * 0.9, move: 'endgame', target: 'player', art: null, fin: { ...b.fin, phase: 'done' } });
+    Object.assign(g, { wildT: 0.5, wild: [], shielded: true });
+    const A = { answer: (g0, q, r, k) => k === 'wild' && log.push(r), set() {} };
+    for (let i = 0; i < 2 / T; i++) stepWild(g, T, A);
+    assert.equal(g.wild.length, 0, '她出連擊時主根不隆起');
+    // 收招：馬上亮
+    Object.assign(b, { state: 'stagger', t: 0, dur: 2.4 });
+    let t = 0;
+    while (!g.wild.length && t < 3) {
+      stepWild(g, T, A);
+      t += T;
+    }
+    assert.ok(t <= W.after + 2 * T, `收招後 ${t.toFixed(2)} 秒才亮`);
+    // 打完一招才走：這段時間站著不動，之後往旁邊閃 3.2 公尺
+    const at = { x: p.x, z: p.z };
+    for (let s = 0; s < tele + 0.2; s += T) {
+      if (s > 0.25 + long + 0.1) Object.assign(p, { x: at.x + 3.2, z: at.z });
+      stepWild(g, T, A);
+    }
+    if (!log.length) safe++;
+  }
+  assert.ok(safe >= 8, `12 次裡只有 ${safe} 次走得開`); // 另外兩塊是隨機的，閃過去剛好踩到不算
+});
+test('失控的主根：石板亮到一半她出連擊，就沉回去，不會在連擊途中破土', () => {
+  const g = last(),
+    b = g.boss,
+    out = [],
+    A = { answer: (g0, q, r, k) => out.push(k), set() {} };
+  Object.assign(b, { state: 'move', bar: 3, move: 'chop', fin: { ...b.fin, phase: 'done' } });
+  Object.assign(g, { wildT: 0, wild: [], shielded: true });
+  g.extra.length = 0;
+  const n = g.stats.moves.wild.n;
+  for (let i = 0; i < (CFG.moves.wild.tele - 0.2) / T; i++) stepWild(g, T, A);
+  assert.equal(g.wild.length, FINALE.wild.n);
+  Object.assign(b, { state: 'art', move: 'sakura', t: 0 });
+  let most = 0;
+  for (let i = 0; i < 1.5 / T; i++) {
+    const was = g.wild[0]?.t ?? 0;
+    stepWild(g, T, A);
+    most = Math.max(most, (g.wild[0]?.t ?? 0) - was);
+  }
+  assert.ok(most <= 0, '石板只會往下沉');
+  assert.equal(g.wild.length, 0);
+  assert.ok(!g.extra.some(e => e.type === 'erupt'), '連擊途中沒有破土');
+  assert.deepEqual([out.length, g.stats.moves.wild.n], [0, n], '沒有破土的不記');
+  // 收招之後再亮一次
+  Object.assign(b, { state: 'stagger', t: 0, dur: 3 });
+  for (let i = 0; i < (FINALE.wild.after + 0.05) / T; i++) stepWild(g, T, A);
+  assert.equal(g.wild.length, FINALE.wild.n);
+});
+// boss.md §6「也會替自己身後的玩家擋下一次。這是她第一次把背留給玩家」。層主 2026-12-26：大破綻時也會來擋，不然那一幕十場只看得到一兩場
+test('失控的主根：她替玩家擋第一次，露出大破綻時也會；正在出劍時不會；第二次就不擋了', () => {
+  const stand = (state, shielded = false) => {
+    const g = last(),
+      b = g.boss,
+      p = g.player,
+      hits = [],
+      A = { answer: (g0, q, r, k) => hits.push(k), set: (q, state, dur) => Object.assign(q, { state, dur, t: 0 }) };
+    Object.assign(b, { state, t: 0, dur: 9, bar: 3, move: 'chop', fin: { ...b.fin, phase: 'done' } });
+    Object.assign(g, { wildT: 0, wild: [], shielded });
+    for (let i = 0; i < (CFG.moves.wild.tele + 0.1) / T; i++) stepWild(g, T, A);
+    return { g, b, p, hits };
+  };
+  for (const state of ['move', 'recover', 'link', 'stagger']) {
+    const { g, b, p, hits } = stand(state);
+    assert.deepEqual([g.shielded, b.state, hits.length], [true, 'shield', 0], state);
+    // 站在玩家面前，背對玩家
+    assert.ok(Math.abs(C.dist(b, p) - 1.35) < 1e-6 && Math.abs(b.f - p.f) < 1e-6, state);
+    assert.ok(p.safe >= 0.8, state);
+  }
+  for (const state of ['tele', 'strike']) {
+    const { g, b, hits } = stand(state);
+    assert.deepEqual([g.shielded, b.state], [false, state]);
+    assert.ok(hits.length > 0, state);
+  }
+  const again = stand('stagger', true);
+  assert.equal(again.b.state, 'stagger');
+  assert.ok(again.hits.length > 0, '第二次照樣打中');
 });
 /* ---------- 三人小隊（boss/rules/crew.mjs） ---------- */
 const crewGame = (bar, seed = 5) => {

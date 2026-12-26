@@ -56,6 +56,7 @@ import { createStow } from './stow.mjs';
 import { softAurora } from '../core/aurora.mjs';
 import { createClash } from '../core/clash.mjs';
 import { captain, makeEnv } from '../core/env.mjs';
+import { HERE } from '../core/why.mjs';
 import { LEAP } from '../core/poses.mjs';
 import { current } from '../core/fighter.mjs';
 import { clamp, ease, sin, min, max, PI } from '../core/math.mjs';
@@ -599,6 +600,8 @@ export function createZone(ctx) {
             : '') +
           (S.hitch ? `最久那一格：${Math.round(S.hitch.ms)} ms，開打 ${S.hitch.at.toFixed(0)} 秒，她在${S.hitch.what}\n` : '') +
           (ctx.why?.text() ?? '') +
+          // 2026-12-26 第 16 場：以為打的是試玩連結，其實是官網，差點把舊版的掉格算到新版頭上
+          `哪一版：${HERE}，${new Date(performance.timeOrigin).toLocaleTimeString('sv').slice(0, 5)} 開的頁面\n` +
           `裝置：${phone ? '手機' : '電腦'} ${innerWidth}×${innerHeight}；減少閃爍：${flash.calm ? '開' : '關'}\n` +
           (o.id ? `誓約：${ctx.t('oath.' + o.id)}（${o.broken ? '違誓' : '守住'}）` : '誓約：沒有立誓')
         );

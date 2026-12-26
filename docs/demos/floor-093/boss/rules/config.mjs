@@ -23,7 +23,7 @@ M.thrust = {
   name: '直刺', tele: 1, lock: 0.7, start: 6.5, reach: 7.5, width: 0.8, dmg: 27, guard: 0.5, knock: 2, recover: 1.5,
   how: '往旁邊閃，收劍時有 1.5 秒破綻',
 };
-M.wild = { name: '失控的主根', tele: 1, reach: 1.7, dmg: 16, guard: 1, knock: 0, recover: 0, how: '離開隆起的石板' };
+M.wild = { name: '失控的主根', tele: 2, reach: 1.7, dmg: 16, guard: 1, knock: 0, recover: 0, how: '離開隆起的石板' };
 M.finale = {
   name: '花落之日', tele: 1.2, reach: 4.4, dmg: 26, guard: 0.35, knock: 0.5, recover: 0, parried: 1,
   how: '跟著亮圈一劍一劍格擋；空檔可以 Switch',
@@ -307,7 +307,7 @@ export const FINALE = {
     [0.7, 0.5, 0.5, 1.45],
   ],
   least: 0.5, seen: 0.8, nears: [2.9, 2.5, 3.1, 2.2, 2.3, 2.5, 2.2, 2.4, 2.8, 2.5, 2.3, 2.2, 2.5], chase: 0.22, step: 14,
-  round: [1.2, 4], dash: 15, wild: { every: [5.5, 8], n: 3, spread: 4.5 }, shield: 1.6, pull: 1.7, crack: 10,
+  round: [1.2, 4], dash: 15, wild: { every: [5.5, 8], n: 3, spread: 4.5, after: 0.2 }, shield: 1.6, pull: 1.7, crack: 10,
   trunk: { x: 0, z: -35.6 },
   lane: 1.3, // 最後一擊：主根從樹幹（trunk）伸過來，路線左右 lane 公尺內的人往旁邊讓
 };

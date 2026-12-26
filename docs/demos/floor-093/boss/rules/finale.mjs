@@ -329,18 +329,27 @@ function duel(g, A) {
   say2(g, 'duel');
   A.rest(g);
 }
-// 失控的主根：石板隆起 1 秒後破土，誰站在上面都會被打中。她替玩家擋一次
+// 失控的主根：石板隆起幾秒後破土，誰站在上面都會被打中。她替玩家擋一次
+// 她出連擊時主根不來湊熱鬧，還沒破土的也沉回去。她一收招（after 秒後）石板就亮，留的時間夠打完最長的一招再離開
+// （層主 2026-12-26：原本收招 1.4 秒後才亮、再 1 秒破土，正好在她的破綻中間，劍技還沒收完，看到也躲不掉）
+const SINK = 2.5; // 沉回去比隆起快幾倍
 export function stepWild(g, h, A) {
-  const b = g.boss;
-  if (b.bar !== 3 || !b.fin || b.fin.phase !== 'done' || ['pull', 'crack'].includes(b.state)) {
-    if (g.wild?.length) g.wild = g.wild.filter(w => (w.t += h) < 1.6 && w.done);
-    return;
-  }
-  const W = F.wild,
+  const b = g.boss,
+    W = F.wild,
     m = CFG.moves.wild,
     p = g.player;
-  // 她出連擊的時候，主根先不來湊熱鬧
-  if (b.state === 'art') g.wildT = max(g.wildT, 1.4);
+  if (b.bar !== 3 || !b.fin || b.fin.phase !== 'done' || ['pull', 'crack'].includes(b.state)) {
+    if (g.wild?.length) g.wild = g.wild.filter(w => (w.t += h) < m.tele + 0.6 && w.done);
+    return;
+  }
+  if (b.state === 'art') {
+    for (const w of g.wild)
+      if (!w.done && !w.sunk) {
+        w.sunk = true;
+        g.wildT = 0;
+      }
+    g.wildT = max(g.wildT, W.after);
+  }
   if ((g.wildT -= h) <= 0) {
     g.wildT = W.every[0] + g.rnd() * (W.every[1] - W.every[0]);
     const batch = { hit: false };
@@ -352,13 +361,13 @@ export function stepWild(g, h, A) {
     say2(g, 'wild', { list: g.wild.slice(-W.n) });
   }
   for (const w of g.wild) {
-    w.t += h;
-    if (w.done || w.t < m.tele) continue;
+    w.t += w.sunk ? -SINK * h : h;
+    if (w.sunk || w.done || w.t < m.tele) continue;
     w.done = true;
     const hit = dist(p, w) <= m.reach && p.safe <= 0 && !(p.state === 'dodge' && p.t >= CFG.dodge.from && p.t <= CFG.dodge.to);
     if (hit) w.batch.hit = true;
-    // 第一次把背留給玩家
-    if (hit && !g.shielded && ['move', 'recover', 'link'].includes(b.state)) {
+    // 第一次把背留給玩家。露出大破綻時也會來擋（層主 2026-12-26）：石板多半在那時破土，只在走動、收招時擋的話，十場只看得到一兩場
+    if (hit && !g.shielded && ['move', 'recover', 'link', 'stagger'].includes(b.state)) {
       g.shielded = true;
       const f = p.f;
       b.x = p.x + sin(f) * 1.35;
@@ -383,7 +392,7 @@ export function stepWild(g, h, A) {
       s.avoid++;
     }
   }
-  g.wild = g.wild.filter(w => w.t < m.tele + 0.7);
+  g.wild = g.wild.filter(w => w.t > 0 && w.t < m.tele + 0.7);
 }
 /* ---------- 最後一擊 ---------- */
 // 她留在原地跪下，背對著樹；主根從樹那邊貼著地伸過來，撞進背甲，被她用全身壓住。裂口就在她背後那截根上，和前三條血斬主根的位置相同

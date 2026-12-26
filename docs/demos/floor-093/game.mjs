@@ -15,7 +15,7 @@ import { createStageMusic, loadScores } from './audio/stage-music.mjs';
 import { context, playWhenSilent, unlockOnTap } from './audio/context.mjs';
 import { createFlash } from './fx/flash.mjs';
 import { createPace } from './core/pace.mjs';
-import { createWhy } from './core/why.mjs';
+import { createWhy, HERE } from './core/why.mjs';
 import { skyVariant } from './sky/variants.mjs';
 import { CFG, rescueOf, saving, summary } from './boss/rules/combat.mjs';
 import { createWalkHud } from './ui/walk-hud.mjs';
@@ -191,7 +191,11 @@ export async function main({ touch = null, login = { on: false, done: Promise.re
     touch,
     sharp,
     spawn: undefined,
-    why: params.has('why') ? createWhy(renderer.getContext()) : null,
+    // 掉格的原因：網址加 ?why=1 才記，平常沒有負擔。從別的機器連進來的試玩連結一律記，玩的人只會重新整理分頁，不會改網址
+    why:
+      params.has('why') || (HERE === '試玩連結' && !/^(localhost|127\.)/.test(location.hostname))
+        ? createWhy(renderer.getContext())
+        : null,
   };
   let zone = null,
     id = null,
