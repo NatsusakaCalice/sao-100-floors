@@ -16,6 +16,7 @@ import { createFlora } from './world-flora.js';
 import { installFloor15Grade, setGradeMood, updateGrade } from './world-grade.js';
 import { loadSharedGlb } from './shared-rig-loader.js';
 import { loadFloor15Kirito } from './hero-kirito-loader.js';
+import { HEROES, heroId } from './hero-cast.js';
 import { createFollowCamera } from '../../shared/camera/follow-camera.js';
 import { sight } from './sight.js';
 import { hostAlmanac, bindAlmanac, HOLIDAY_NAMES } from './almanac.js';
@@ -70,6 +71,9 @@ import {
   createSwordSkillFx, createTrainingDummies
 } from './world-combat-fx.js';
 import { createWorldAttackFx } from './attack-fx.js';
+import { createNpcRegistry, PRIO, NERYS_RADIUS } from './npc-walk.js';
+import { createCoreNpcLife, CORE_WALK_ROLES } from './npc-core.js';
+import { loadModelFromUrl } from '../../shared/models/rig-loader.js';
 import { HERO_MOVES } from './hero-moves.js';
 import { WEAPON_PROFILES, WORLD_SKILL_FX, WORLD_ARC_SECONDS, WORLD_LIGHT_ARCS, arcBlade } from './attack-fx-config.js';
 
@@ -479,6 +483,7 @@ export class Floor015WorldEngine {
     this._sharedSlimeMat = new THREE.MeshBasicMaterial({ color: 0x3b8b7c, transparent: true, opacity: 0.45 });
 
     this.npcs = [];
+    this.npcRegistry = createNpcRegistry();
     this.talkingNpcId = null; // set by the talk box, so the one who speaks moves like it
     this.monsters = [];
     this.interactables = [];
@@ -1256,15 +1261,19 @@ export class Floor015WorldEngine {
 
     // Load official Shared Avatar v2 (46-bone kirito-anims.glb + automatic 11-bone fallback)
     this.walkPhase = 0;
+    this._weaponKit = {}; // the floor's own weapons, whoever carries them
+    this._heroLoad = 0;
     const mountWeaponOnRig = (rig, id, group, rx = Math.PI * 0.46, px = 0, py = -0.02, pz = 0.06) => {
+      if (rig.holdWeapon) {
+        this._weaponKit[id] = group;
+        this._holdWeapon(id);
+        return;
+      }
       const sock = rig.rightHandSocket || rig.rightHandBone;
       if (!sock) return;
-      if (rig.holdWeapon) rig.holdWeapon(group, id === 'hammer' ? 0 : 0.13);
-      else {
-        group.rotation.set(rx, 0, 0);
-        group.position.set(px, py, pz);
-        sock.add(group);
-      }
+      group.rotation.set(rx, 0, 0);
+      group.position.set(px, py, pz);
+      sock.add(group);
       group.visible = this.state.weaponId === id;
       this.weaponMeshes[id] = group;
       this.menuDirty = true;
@@ -1295,7 +1304,8 @@ export class Floor015WorldEngine {
     loadFloor15Kirito({
       form: 'combat',
       targetHeight: 1.78,
-      weaponPreset: 'elucidator'
+      weaponPreset: 'elucidator',
+      character: this.state.character
     })
       .then((avatar) => {
         if (!avatar || !avatar.group) return;
@@ -1305,6 +1315,8 @@ export class Floor015WorldEngine {
         this.playerGroup.add(avatar.group);
         this._syncPlayerAvatarVisibility();
         this.menuDirty = true;
+        if (avatar.character && avatar.character !== this.state.character) this._heroMissing();
+        this._holdWeapon('sword');
         // Hide built-in preset mesh only when Floor 015 mounts its own weapons
         if (avatar.sockets?.rightHandSocket) {
           for (const ch of avatar.sockets.rightHandSocket.children) ch.visible = false;
@@ -1341,6 +1353,51 @@ export class Floor015WorldEngine {
           })
           .catch(() => {});
       });
+  }
+
+  /** Puts one weapon of the kit into the hero's fist. A hero with a sword of their own carries that one instead of the floor's. */
+  _holdWeapon(id) {
+    const hero = this.playerAvatar, own = id === 'sword' ? hero?.ownWeapon : null, mesh = own?.mesh || this._weaponKit[id];
+    if (!mesh || !hero?.holdWeapon) return;
+    if (own) this._weaponKit.sword?.removeFromParent();
+    this.weaponMeshes[id] = mesh;
+    if (own && this.state.weaponId !== id) { own.sheathe(); mesh.visible = true; }
+    else {
+      hero.holdWeapon(mesh, own ? own.grip : id === 'hammer' ? 0 : 0.13);
+      mesh.visible = this.state.weaponId === id;
+    }
+    this.menuDirty = true;
+  }
+
+  _heroMissing() {
+    this.state.character = 'kirito';
+    this.cb.onToast?.(say('⚠ 角色模型載入失敗，先由桐人上場。', '⚠ That hero could not be loaded, so Kirito takes the field.'), 'warn');
+  }
+
+  /** Changes the playable hero on the spot; the one on screen stays until the next one is ready. Resolves to true when done. */
+  async chooseHero(id) {
+    const want = heroId(id), turn = ++this._heroLoad;
+    if (this.heroLoading === want || (!this.heroLoading && this.playerAvatar?.character === want)) return false;
+    this.heroLoading = want;
+    const next = await loadFloor15Kirito({ form: this.playerAvatar?.getState?.().form || 'combat', targetHeight: 1.78, weaponPreset: 'elucidator', character: want }).catch(() => null);
+    if (turn !== this._heroLoad || this._disposed) { next?.dispose?.(); return false; }
+    this.heroLoading = null;
+    if (!next?.group || next.character !== want) {
+      next?.dispose?.();
+      this.cb.onToast?.(say('⚠ 角色模型載入失敗，請檢查網路後再試一次。', '⚠ That hero could not be loaded. Check the connection and try again.'), 'warn');
+      return false;
+    }
+    const old = this.playerAvatar;
+    for (const mesh of Object.values(this._weaponKit)) mesh.removeFromParent();
+    if (old?.group) { old.group.removeFromParent(); old.dispose?.(); }
+    this.playerAvatar = this.playerRig = next;
+    this.playerGroup.add(next.group);
+    this.state.character = want;
+    if (next.ownWeapon && this.started) this.equipWeapon('sword', { quiet: true });
+    for (const k of new Set([...Object.keys(this._weaponKit), ...(next.ownWeapon ? ['sword'] : [])])) this._holdWeapon(k);
+    this._syncPlayerAvatarVisibility();
+    if (this.started) persistState(this.state);
+    return true;
   }
 
   /**
@@ -1517,8 +1574,9 @@ export class Floor015WorldEngine {
       mesh.position.set(def.x, y, def.z);
       mesh.rotation.y = def.rotY;
       this.scene.add(mesh);
-      const npcEntry = { def, mesh, y, rig: null, glbVisual: null, radius: 0.68 };
+      const npcEntry = { def: { ...def }, mesh, y, rig: null, glbVisual: null, radius: 0.68, _radius: def.id === 'nerys' ? NERYS_RADIUS : 0.35 };
       this.npcs.push(npcEntry);
+      this.npcRegistry.upsert(`core:${def.id}`, { group: 'core', x: def.x, y, z: def.z, yaw: def.rotY || 0, r: npcEntry._radius, priority: PRIO.STATIONARY, stationary: true, active: true });
       this.interactables.push({
         id: `npc_${def.id}`,
         type: 'npc',
@@ -1540,7 +1598,7 @@ export class Floor015WorldEngine {
         }).catch((err) => console.warn(`[Floor015] ${def.id} keeps the plain figure:`, err));
       }
       const glbSpec = NPC_GLB_MAP[def.id];
-      if (glbSpec) {
+      if (glbSpec && !CORE_WALK_ROLES[def.id]) {
         loadExternalModel(glbSpec.url, {
           targetHeight: glbSpec.height,
           sinkY: 0.02,
@@ -1573,9 +1631,9 @@ export class Floor015WorldEngine {
       proxy.rotation.y = gd.rotY;
       if (proxy.userData.questMarker) proxy.userData.questMarker.visible = false;
       this.scene.add(proxy);
-      const entry = { def: { ...gd, questIds: [] }, mesh: proxy, y: gy, rig: null, glbVisual: null, radius: 0.65 };
+      const entry = { def: { ...gd, questIds: [] }, mesh: proxy, y: gy, rig: null, glbVisual: null, radius: 0.65, _radius: 0.35 };
       this.npcs.push(entry);
-      loadExternalModel(`${SHARED_NPC_BASE}npc_town_gate_guard.glb`, {
+      if (!CORE_WALK_ROLES[gd.id]) loadExternalModel(`${SHARED_NPC_BASE}npc_town_gate_guard.glb`, {
         targetHeight: 1.82, sinkY: 0.02, envMapIntensity: 0.95, castShadow: false
       }).then((res) => {
         if (!res?.group) return;
@@ -1692,9 +1750,11 @@ export class Floor015WorldEngine {
       getFloor15WalkableHeight,
       addCircleCollider: (x, z, r, minY, maxY) => this.colliders.push({ type: 'circle', x, z, r, minY, maxY }),
       town: this.town,
+      engine: this,
       onAsyncUpdate: () => { this._shadowDirty = true; this.menuDirty = true; }
     });
     this.colliders.push(...this.town.colliders);
+    this.npcCore = createCoreNpcLife(this, { registry: this.npcRegistry, loadModel: loadModelFromUrl, getWalkableHeight: getFloor15WalkableHeight });
     this.town.build();
     this.flames.build();
     this.flora.build(this.renderer).then(assetReady);
@@ -2446,7 +2506,7 @@ export class Floor015WorldEngine {
     this.cb.onZoneBanner?.(lmName, lmNote);
   }
 
-  equipWeapon(weaponId) {
+  equipWeapon(weaponId, { quiet = false } = {}) {
     if (!this.started) return;
     if (!WEAPONS[weaponId]) return;
     if (weaponId === 'falchion' && !this.state.hasFalchion) return;
@@ -2455,13 +2515,16 @@ export class Floor015WorldEngine {
     for (const [id, mesh] of Object.entries(this.weaponMeshes)) {
       if (mesh) mesh.visible = id === weaponId;
     }
+    if (this.playerAvatar?.ownWeapon) this._holdWeapon('sword'); // in the hand or in the scabbard, never gone
     this._refreshDerivedStats(false);
     this.menuDirty = true;
+    if (quiet) return void this._emitHud();
     persistState(this.state);
     this.audio.playUiPing(960);
-    const wEn = WEAPON_EN[weaponId];
+    const own = weaponId === 'sword' && this.playerAvatar?.ownWeapon ? HEROES[this.state.character]?.weapon : null;
+    const wEn = own ? { ...WEAPON_EN[weaponId], name: own.en } : WEAPON_EN[weaponId];
     this.cb.onToast?.(say(
-      `⚔ 已裝備：${WEAPONS[weaponId].name}（${WEAPONS[weaponId].dmgLabel}）`,
+      `⚔ 已裝備：${own?.name || WEAPONS[weaponId].name}（${WEAPONS[weaponId].dmgLabel}）`,
       `⚔ Equipped: ${wEn?.name || WEAPONS[weaponId].en} (${wEn?.dmgLabel || WEAPONS[weaponId].dmgLabel})`
     ), 'info');
     this._emitHud();
@@ -2634,6 +2697,14 @@ export class Floor015WorldEngine {
             }
             hit = true;
           }
+        }
+        // Solid capsule separation against moving East villagers & patrols (mapFill)
+        const xNpcs = this.mapFill?.extraNpcs;
+        if (xNpcs) for (let i = 0; i < xNpcs.length; i++) {
+          const n = xNpcs[i];
+          if (Math.abs(y - n.y) > 2.2) continue;
+          const dx = px - n.def.x, dz = pz - n.def.z, minD = 0.65 + entityRadius, dSq = dx * dx + dz * dz;
+          if (dSq < minD * minD) { const d = Math.sqrt(dSq); if (d > 1e-4) { px += (dx / d) * (minD - d); pz += (dz / d) * (minD - d); } else px += minD; hit = true; }
         }
         // Solid capsule separation against living ground monsters
         for (let i = 0; i < this.monsters.length; i++) {
@@ -5596,6 +5667,8 @@ export class Floor015WorldEngine {
     this.combatFx?.update(simDt, this.camera);
     this.worldAttackFx?.update(simDt, this.camera, this.playerPos.y);
     if (this.started) {
+      this.npcRegistry.upsert('player', { group: 'player', x: this.playerPos.x, y: this.playerPos.y, z: this.playerPos.z, yaw: this.playerYaw || 0, r: 0.38, priority: PRIO.PLAYER, moving: true, active: true });
+      this.npcCore?.update(simDt);
       (this.townCrowd ??= createBrineholdCrowd(this)).update(simDt);
       this._syncTownCrowdInteractables(simDt);
     }
