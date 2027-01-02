@@ -2,7 +2,7 @@
 import * as T from '../floor-041/three.module.min.js';
 import {canopy,cliffRock} from './craft.js';
 import {carvings} from './carvings.js';
-import {courtSteps,gaugeY,freeboard,villageFloor,block,ground,galleryY,marshY,pierY,hallY,hallX,axisZ} from './map.mjs';
+import {sluice,crest,galleryStation,courtY,entrance,entranceSlabs,courtBed,courtSteps,gaugeY,freeboard,villageFloor,block,ground,galleryY,marshY,pierY,hallY,hallX,axisZ} from './map.mjs';
 
 const {sin,cos,PI,hypot}=Math, tau=2*PI;
 const chalk=0xdac9a6,stone=0x968c78,basalt=0x49565b,slate=0x32444b,
@@ -293,49 +293,74 @@ export function buildWorks(scene){
  }
  // East court. Two independent handwheels, float linkage and a survey desk.
  district('分水庭・側渠',590,-560,390);
- const bed=131.8;
+ const bed=courtBed;
+ // Extend structural masonry past the lowest sampled footing, without
+ // changing the finished surface or tilting it across a hillside.
+ function foundation(c,x,z,w,d,top,minimum){
+  let bottom=top-minimum;
+  const nx=Math.ceil(w/2),nz=Math.ceil(d/2);
+  for(let i=0;i<=nx;i++)for(let j=0;j<=nz;j++)
+   bottom=Math.min(bottom,ground(x+w*(i/nx-.5),z+d*(j/nz-.5))-.45);
+  box(c,x,(top+bottom)/2,z,w,top-bottom,d);
+ }
  const stair=[{z:-552,y:127.16},...courtSteps,{z:-567,y:bed}];
  for(const [i,{z,y}] of stair.entries()){
   const next=stair[i+1]?.z??-569;
-  box(chalk,595,y-3,(z+next)/2,5,6,z-next);
+  box(chalk,595,y-.44,(z+next)/2,5,.88,z-next);
   for(const x of [592.6,597.4])box(stone,x,y+.06,(z+next)/2,.2,.25,z-next);
  }
  for(let i=0;i<9;i++){
   const x=581+i*2;
-  box(i%2?stone:chalk,x,bed-3,-572,1.99,6,7);
+  box(i%2?stone:chalk,x,bed-.47,-572.25,2,.94,6.5);
  }
- box(basalt,581,bed-3.59,-566,14.2,6,5.1);
- box(stone,591.55,bed-3.25,-568.8,7.2,6.34,1.06);
- box(basalt,588,bed-3.4,-566,1.01,6.63,5.45);
- box(water,581,bed-.36,-566,14,.25,5);
- for(let i=0;i<14;i++){
-  box(i%2?stone:chalk,574.5+i,bed-2.8,-563.39,.988,6.25,.33);
-  box(patina,574.5+i,bed-.17,-563.17,.988,.24,.19);
+ // Feed both gate bays directly from the same surveyed reach. Keep the
+ // approach slab clear of headwater and the stair landing to the east.
+ const yaw=Math.atan2(sluice.dx,sluice.dz);
+ const pos=(s,t,y)=>{
+  const [x,z]=sluice.point(s,t);
+  return [x,y,z];
+ };
+ const beam=(c,s,t,y,w,h,d)=>box(c,...pos(s,t,y),w,h,d,yaw);
+ const head=sluice.cuts[0].y,tail=crest.y,lip=crest.s,half=sluice.width/2;
+ const gate=lip-.42;
+ const low=tail-.55;
+ // Upstream splitter, twin openings and downstream training wall.
+ for(const t of [-half+.42,0,half-.42]){
+  const top=t===0?head+.75:head+1.1;
+  beam(stone,lip-.4,t,(low+top)/2,.84,top-low,10.6);
+  beam(chalk,lip-.4,t,top+.11,.94,.22,10.6);
+  beam(basalt,gate,t,(top+bed+3.72)/2,.68,bed+3.72-top,1.06);
+  beam(brass,gate,t,bed+3.56,.88,.28,1.22);
  }
- block(581,-566,14.3,5.16);
+ const bay=(half-.42)/2;
+ for(const t of [-bay,bay]){
+  const bottom=head+(t>0?.85:1.35);
+  for(let j=0;j<10;j++)beam(j%2?oak:cedar,gate,t,bottom+.31+j*.62,bay*2-.57,.624,.34);
+  for(const y of [bottom+.32,bottom+5.83])beam(iron,gate,t,y,bay*2-.5,.22,.46);
+  for(const k of [-1,1])beam(iron,gate,t+k*1.81,bottom+3.1,.15,6.18,.47);
+  beam(brass,gate,t,(bottom+6.2+bed+3.58)/2,.15,bed+3.58-bottom-6.2,.15);
+  wheel(...pos(gate-.56,t,bed+1.22),.84,yaw);
+  beam(iron,gate-.27,t,bed+1.22,.28,.28,.7);
+ }
+ beam(iron,gate,0,bed+3.76,12.58,.37,1.17);
+ // The service gallery meets the original desk platform on the west bank.
+ const g=galleryStation;
+ beam(stone,g,3.05,bed-.39,11.9,.74,2.24);
+ for(let i=0;i<=7;i++){
+  const t=-2.8+i*1.38;
+  beam(iron,g-1.04,t,bed+.54,.12,1.16,.12);
+ }
+ for(const y of [.53,1.09])beam(brass,g-1.04,2.06,bed+y,9.86,.09,.09);
+ for(const side of [-1,1]){
+  box(patina,...pos(gate+side*.93,0,bed+4.18),13.36,.18,2.04,yaw,0,side*.30);
+  beam(cedar,gate+side*1.84,0,bed+3.8,13.42,.16,.17);
+ }
+ beam(brass,gate,0,bed+4.5,13.46,.14,.18);
+ // Support the dry edges without dropping a solid footing through the race.
+ foundation(stone,582.6,-572.25,5.1,6.38,bed-.94,4);
+ for(const z of [-557,-554])foundation(stone,595,z,4.9,2.85,courtY(z+1.5)-.89,3);
  for(const x of [588,592])for(const z of [-571,-574])block(x,z,.26,.26);
  block(582,-570.7,.78,.78);
- for(const x of [574,588])box(chalk,x,bed-.2,-566,.5,2.5,5.2);
- for(const x of [582,586]){
-  for(const s of [-1,1]){
-   box(basalt,x+s*1.78,bed+.25,-568.6,.54,6,.86);
-   box(brass,x+s*1.78,bed+3.23,-568.6,.72,.22,1.1);
-  }
-  for(let i=0;i<6;i++)box(i%2?oak:cedar,x,bed+.26+i*.33,-568.6,3.12,.32,.31);
-  box(iron,x,bed+2.86,-568.6,4,.39,.72);
-  post(brass,x,bed+2,-568.6,.17,4.8,.17);
-  wheel(x,bed+1.65,-569.55,1.15,PI);
-  for(let j=0;j<5;j++)box(chalk,x-1.4,bed+.36+j*.36,-568.95,.29,.066,.1);
- }
- // Cut brass mill spokes on the left and ladder rungs on the right.
- hoop(chalk,582,bed+2.87,-569.07,.29);
- for(let i=0;i<4;i++)bar(chalk,[582,bed+2.87,-569.07],[582+.29*cos(i*PI/2),bed+2.87+.29*sin(i*PI/2),-569.07],.046);
- for(let i=0;i<6;i++)box(chalk,586,bed+2.54+i*.13,-569.03,.42,.044,.1);
- for(const x of [585.8,586.2])box(chalk,x,bed+2.88,-569.03,.05,.83,.1);
- box(iron,584,bed+3.55,-568.6,9,.26,.73);
- bar(brass,[584,bed+3.55,-568.6],[584,bed+1.1,-565],.14);
- post(cedar,584,bed+.48,-565,.75,1.23,.75);
- post(chalk,584,bed+.95,-565,.79,.17,.79);
  barrel(582,bed,-570.7);
  for(const x of [588,592])for(const z of [-571,-574]){
   box(oak,x,bed+1.85,z,.24,3.7,.24);
@@ -351,17 +376,6 @@ export function buildWorks(scene){
  for(let i=0;i<2;i++)post(iron,590,bed+1.16,-571.8+i*.59,.15,.12,.15);
  lamp(588,bed+2.8,-571);
 
- // Counterweights and open service frame for the mill race.
- for(const x of [580.25,583.86,587.8]){
-  for(const z of [-568.39,-566.22])post(iron,x,bed+2.11,z,.18,4.4,.18);
-  for(const h of [2.42,3.8,4.12])box(brass,x,bed+h,-567.38,.19,.13,2.52);
-  for(const k of [-1,1]){
-   const z=-566.82+k*.23;
-   bar(iron,[x,bed+4.1,z],[x,bed+1.45,z],.04);
-  }
-  post(basalt,x,bed+1,-566.82,.55,1.2,.55);
-  for(const h of [.54,1.39])post(brass,x,bed+h,-566.82,.61,.1,.61);
- }
  for(let i=0;i<17;i++){
   const x=580.65+i*.96;
   box(i%4?stone:chalk,x,bed+.24,-575.36,.94,.48,.39);
@@ -550,7 +564,7 @@ export function buildWorks(scene){
   post(basalt,x,10.1+liftGauge,1269.91,.36,3.14,.36);
   post(brass,x,11.68+liftGauge,1269.91,.44,.13,.44);
  }
- box(cedar,-817.25,11.42+liftGauge,1269.91,10.47+liftGauge,.14,.17);
+ box(cedar,-817.25,11.42+liftGauge,1269.91,10.47,.14,.17);
  // Seven short readings and the long rub mark on the downstream face.
  box(basalt,-815,10.67,1263.87,2.8,2.66,.45);
  for(let i=0;i<7;i++)box(chalk,-815.91+i*.3,10.51+.04*sin(i),1264.11,.09,.38,.05);
@@ -561,12 +575,9 @@ export function buildWorks(scene){
  district('塔北・瀑幕側階',185,axisZ,380);
  const portal=zone.group;
  const Z=axisZ;
- for(let j=0;j<23;j++){
-  const x=177.5+j;
-  const t=Math.max(0,x-194)/6,y=galleryY(x)+t*(ground(200,Z)+.52-45.5);
-  const slope=Math.atan(t*(ground(200,Z+1)-ground(200,Z)));
-  box(j%3?chalk:stone,x,y-.36,Z,.999,.72,6.25,0,0,-slope);
-  box(basalt,x,y-2.37,Z,1,3.77,5.94,0,0,-slope);
+ for(const [j,{x,w,y}] of entranceSlabs().entries()){
+  box(j%3?chalk:stone,x,y-.36,Z,w,.72,entrance.width);
+  foundation(basalt,x,Z,w,entrance.width-.04,y-.72,3.8);
  }
  for(const s of [-1,1]){
   const z=Z+s*2.86;
@@ -628,10 +639,10 @@ export function buildWorks(scene){
 
  district('檢修廊・攔網室',136,Z,210);
  const gallery=zone.group;
- for(let j=0;j<82;j++){
+ for(let j=0;j<entrance.join-96;j++){
   const x=96.5+j,y=galleryY(x),room=x>106&&x<126,w=room?9:5.92;
   box(basalt,x,y+10.6,Z,1.001,1.1,w*2+.8);
-  if(x<130||x>=169)box(j%3?stone:basalt,x,y-.57,Z,.998,1.14,w*2);
+  if(x<130||x>=169)box(j%3?stone:basalt,x,y-.57,Z,1,1.14,w*2);
   else{
    box(water,x,y-.39,Z,1, .15,11.6);
    box(j%3?stone:chalk,x,y-.32,Z,.974,.64,3);
@@ -646,8 +657,8 @@ export function buildWorks(scene){
    }
   }
  }
- for(const x of [106,126,177])for(const s of [-1,1])
-  box(basalt,x,galleryY(x)+4.45,Z+s*(x===177?4.79:7.3),.86,11,3.45);
+ for(const x of [106,126,entrance.join])for(const s of [-1,1])
+  box(basalt,x,galleryY(x)+4.45,Z+s*(x===entrance.join?4.79:7.3),.86,11,3.45);
  for(const x of [100,106,115,126,132,140,148,156,164,172]){
   const y=galleryY(x),w=x===115?8.24:5.13;
   arch(x,y+4.08,Z,w,.88);

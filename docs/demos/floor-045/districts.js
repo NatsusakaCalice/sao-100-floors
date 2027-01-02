@@ -1,6 +1,6 @@
 // MIT · F045 streets, shores and biomes. Dimensions in metres.
 import * as T from '../floor-041/three.module.min.js';
-import {profiles,isRidge,ground,wet,hits,roads,lakes,trunks,branches,gorgeEdges,places,block,canWalk,R} from './map.mjs';
+import {channels,profiles,isRidge,ground,wet,hits,roads,lakes,trunks,branches,gorgeEdges,places,block,canWalk,R} from './map.mjs';
 const {PI,sin,cos,hypot,abs}=Math;
 const city=(x,z)=>z< -550&&z> -1610&&x> -1190&&x<1050;
 const town=(x,z)=>city(x,z)||hypot(x,z)<205;
@@ -64,14 +64,10 @@ export function furnish({box,add,post,hedge}){
     if(roads.some(f=>f!==e&&hits(X,Z,[f],l*.6)))continue;
     const y=profiles.get(e).level(l*(i+.5));
     if(span){
-     // Paired stone piers and a transverse bearer every third bay.
-     if(i%3===1){
-      const px=X-s*dz*.87,pz=Z+s*dx*.87;
-      post(0x686352,px,y-1.32,pz,.97,2.44,.97);
-      box(stone,px,y-.8,pz,1.25,.29,1.25,angle);
-      if(s===1)box(wood,a,y-.35,b,w+.14,.33,.55,angle);
-     }
-
+     // A clear span bears on the dry abutments. Never drop a fixed-length
+     // pier into an open channel, especially just above a spill lip.
+     if(i%3===1&&s===1)box(wood,a,y-.55,b,w+.14,.30,.55,angle);
+     box(wood,X-s*dz*.66,y-.54,Z+s*dx*.66,.46,.58,l,angle);
      const rail=(c,h,t,d)=>box(c,X,y+h,Z,t,d,l+.02,angle);
      rail(stone,-.26,.52,.69);rail(wood,.53,.115,.13);rail(brass,.98,.18,.12);
      const px=X-dx*l/2,pz=Z-dz*l/2;
@@ -89,11 +85,11 @@ export function furnish({box,add,post,hedge}){
   }
  }
  // Independent seed keeps house positions unchanged when planting shorelines.
- function shore(x,z,t){
+ function shore(x,z,t,lined=false){
   if(hypot(x,z)>R-3||wet(x,z,.08)||!safe(x,z,1)||abs(x+820)<25&&z>900&&z<1290)return;
   const y=ground(x,z);
   if(town(x,z)){
-   if(z> -850||abs(x-550)<70||x< -790)return;
+   if(lined||z> -850||abs(x-550)<70||x< -790)return;
    box(stone,x,y-.11,z,.89,.96,1.68,t);
    box(0xdac8a5,x,y+.4,z,.96,.15,1.72,t);
   }else{
@@ -111,7 +107,7 @@ export function furnish({box,add,post,hedge}){
   const [x,z,u,v,w]=e,L=hypot(u-x,v-z),t=Math.atan2(u-x,v-z);
   for(const s of [-1,1])for(let j=1;j<L;j+=city(x,z)?1.73:4+random()*13){
    const r=s*(w/2+(city(x,z)?.54:.4+random()*1.8));
-   shore(x+j*sin(t)+r*cos(t),z+j*cos(t)-r*sin(t),t);
+   shore(x+j*sin(t)+r*cos(t),z+j*cos(t)-r*sin(t),t,channels.get(e).lined);
   }
  }
  for(const [x,z,w,d] of lakes)for(let j=0;j<2*PI;j+=(2+random()*5)/Math.max(w,d)){

@@ -1,6 +1,6 @@
 // MIT · F045. Partition each terrain triangle once. Every polygon is
 // [east,elevation,south]; clipping interpolates the survey plane in 3D.
-import {isRidge,cell,roads,trunks,branches,gorgeEdges,waterColors,channels,profiles,basins} from './map.mjs';
+import {bankProfile,jetRun,footprints,isRidge,cell,roads,trunks,branches,gorgeEdges,waterColors,channels,profiles,basins} from './map.mjs';
 import {paving} from './districts.js';
 const {sin,cos,PI,floor,abs,hypot}=Math;
 const eps=1e-7;
@@ -82,8 +82,7 @@ export function survey(tri,quad){
  const rivers=new Map(),streets=new Map(),reserve=new Map();
  // Dedicated structures own their walkable surfaces, including the sluice
  // stairs, maintenance apron, ferry stair and central market promenade.
- for(const [x,z,u,v] of [[592.5,-569,597.5,-552],[580,-575.5,597.5,-569],
-  [-875,1546.1,-854,1553.9],[504,-1443,596,-1231]]){
+ for(const [x,z,u,v] of footprints){
   add(reserve,[[x,z],[u,z],[u,v],[x,v]],null);
  }
  for(const {x,z,w,d,y} of basins)add(rivers,Array.from({length:192},(_,i)=>[x+w*cos(i*PI/96),z+d*sin(i*PI/96)]),waterColors.main,null,y);
@@ -93,7 +92,45 @@ export function survey(tri,quad){
  function face(p,c){
   for(let j=2;j<p.length;j++)tri(p[0],p[j-1],p[j],c);
  }
- function walls(poly,planes,bottom,top,c,all){
+ // Build a capped return on intact banks only. The survey already
+ // removed road openings, tributaries and overlapping reservoirs.
+ const coping=new Map();
+ for(const a of channels.values())if(!a.valley&&!gorgeEdges.has(a.e)&&a.z<=2600)
+  coping.set(a,bankProfile(a));
+ function curb(a,p,q){
+  const rows=coping.get(a);
+  if(!rows)return;
+  const cross=v=>(v[2]-a.z)*a.dx-(v[0]-a.x)*a.dz;
+  const t=cross(p);
+  if(abs(abs(t)-a.width/2)>eps||abs(t-cross(q))>eps)return;
+  const A=a.at(p[0],p[2]),B=a.at(q[0],q[2]);
+  if(abs(B-A)<eps)return;
+  const side=Math.sign(t);
+  for(const {l,r,y} of rows){
+   const lo=Math.max(l,Math.min(A,B)),hi=Math.min(r,Math.max(A,B));
+   if(hi-lo<eps)continue;
+   const soil=s=>p[1]+(q[1]-p[1])*(s-A)/(B-A);
+   const base=Math.min(soil(lo),soil(hi),a.level((lo+hi)/2))-.28;
+   if(Math.min(soil(lo),soil(hi))>y+.1)continue;
+   const v=(s,d,h)=>{
+    const [x,z]=a.point(s,t+side*d);
+    return [x,h,z];
+   };
+   const section=s=>[v(s,-.24,base),v(s,-.24,y-.2),v(s,-.29,y-.2),v(s,-.29,y),
+    v(s,.47,y),v(s,.47,y-.2),v(s,.42,y-.2),v(s,.42,base)];
+   const L=section(lo),R=section(hi);
+   for(let i=0;i<7;i++)quad(L[i],R[i],R[i+1],L[i+1],i===0||i===6?0x887962:0xd6bf99);
+   // Close only the exposed end of the higher reach at a change of level.
+   for(const [s,end] of [[lo,L],[hi,R]]){
+    const adjacent=rows.find(row=>end===L?abs(row.r-s)<eps:abs(row.l-s)<eps);
+    if(adjacent&&adjacent.y>=y-eps)continue;
+    const low=adjacent?Math.max(base,adjacent.y):base;
+    quad(v(s,-.24,low),v(s,.42,low),end[6],end[1],0x887962);
+    quad(end[2],end[3],end[4],end[5],0xd6bf99);
+   }
+  }
+ }
+ function walls(poly,planes,bottom,top,c,all,stream){
   let a=poly.at(-1);
   for(const b of poly){
    if(hypot(a[0]-b[0],a[2]-b[2])>eps&&planes.some(f=>abs(f(a))<eps&&abs(f(b))<eps)){
@@ -132,7 +169,29 @@ export function survey(tri,quad){
     const at=t=>a.map((n,k)=>n+t*(b[k]-n));
     for(const [l,r] of spans){
      const p=at(l),q=at(r);
-     quad(level(p,bottom(p)),level(q,bottom(q)),level(q,top(q)),level(p,top(p)),c);
+     if(stream&&!stream.valley)curb(stream,p,q);
+     if(stream?.valley){
+      // A variable-width bar occupies the inside of the reserved channel.
+      // Fade it at junctions, lips and bridge abutments.
+      const n=Math.max(1,Math.ceil(hypot(q[0]-p[0],q[2]-p[2])/3));
+      const cross=v=>{
+       const [x,,z]=v,s=stream.at(x,z),w=stream.width;
+       const k=Math.sign((z-stream.z)*stream.dx-(x-stream.x)*stream.dz);
+       const bend=sin(s*5/w+stream.x)+.36*sin(s*.53+stream.z);
+       const depth=top(v)-bottom(v);
+       let space=Math.min(s,stream.L-s);
+       for(const cut of stream.cuts)space=Math.min(space,abs(cut.s-s));
+       const shelf=Math.max(0,Math.min(space*.65,depth*1.9,w*(.17+.085*k*bend)));
+       const at=(r,y)=>[x+k*stream.dz*r*shelf,y,z-k*stream.dx*r*shelf];
+       return [level(v,top(v)),at(.38,top(v)-depth*(.46+.09*sin(s*1.4))),at(1,bottom(v))];
+      };
+      let left=cross(p);
+      for(let j=1;j<=n;j++){
+       const right=cross(at(l+(r-l)*j/n));
+       for(let h=0;h<2;h++)quad(left[h],right[h],right[h+1],left[h+1],0x625f51,-7);
+       left=right;
+      }
+     }else quad(level(p,bottom(p)),level(q,bottom(q)),level(q,top(q)),level(p,top(p)),c);
     }
    }
    a=b;
@@ -141,6 +200,27 @@ export function survey(tri,quad){
  // Slice along a route's own axis. Clipping retains XZ and the original soil
  // elevation for foundations; only the profile supplies finished elevations.
  const level=(p,y)=>[p[0],y,p[2]];
+ // Each clipped crest edge emits exactly one curtain. Its side returns
+ // meet the retaining wall, while the downstream toe ends on still water.
+ function spill(a,p,q,high,next){
+  const run=next.run||0,h=high-next.y;
+  if(!run){quad(level(p,high),level(q,high),level(q,next.y),level(p,next.y),0x5fc7dc);return}
+  const steps=h>28?12:4;
+  const offset=v=>(v[2]-a.z)*a.dx-(v[0]-a.x)*a.dz;
+  function point(v,t){
+   const u=offset(v)/a.width;
+   const r=jetRun(run,u)*t;
+   return [v[0]+a.dx*r,high-h*t*t,v[2]+a.dz*r];
+  }
+  for(let i=0;i<steps;i++){
+   const l=i/steps,r=(i+1)/steps;
+   quad(point(p,l),point(q,l),point(q,r),point(p,r),0x5fc7dc);
+   if(a.valley)for(const v of [p,q])if(abs(abs(offset(v))-a.width/2)<eps){
+    const u=point(v,l),w=point(v,r);
+    quad(u,w,level(v,w[1]),level(v,u[1]),0x887962,-7);
+   }
+  }
+ }
  function slices(poly,a,water,visit){
   if(!a){visit(poly);return}
   const station=p=>a.at(p[0],p[2]);
@@ -167,7 +247,8 @@ export function survey(tri,quad){
      const edge=part.filter(v=>abs(station(v)-end)<eps);
      if(edge.length>=2){
       const p=edge[0],q=edge.at(-1);
-      quad(level(p,row.y),level(q,row.y),level(q,next.y),level(p,next.y),water?0x5fc7dc:0xa88f73);
+      if(water)spill(a,p,q,row.y,next);
+      else quad(level(p,row.y),level(q,row.y),level(q,next.y),level(p,next.y),0xa88f73);
      }
     }
    }
@@ -176,12 +257,13 @@ export function survey(tri,quad){
  }
  return (x,z,a,b,c,d,soil)=>{
   const id=x/cell*1000+z/cell,water=rivers.get(id)||[],routes=streets.get(id)||[];
-  if(!water.length&&!routes.length){quad(a,b,c,d,soil);return}
+  const owned=reserve.get(id)||[];
+  if(!water.length&&!routes.length&&!owned.length){quad(a,b,c,d,soil);return}
   for(const poly of [[a,b,c],[a,c,d]]){
    function groundPart(p,span){
     const bare=q=>{if(!span)face(q,soil)};
-    if(!routes.length){bare(p);return}
-    cover(p,reserve.get(id)||[],()=>{},unclaimed=>cover(unclaimed,routes,(part,m)=>{
+    if(!routes.length&&!owned.length){bare(p);return}
+    cover(p,owned,()=>{},unclaimed=>cover(unclaimed,routes,(part,m)=>{
      const axis=m.axis;
      slices(part,axis,false,(patch,row)=>{
       const deck=v=>row.y+(row.end-row.y)*Math.max(0,Math.min(1,(axis.at(v[0],v[2])-row.l)/(row.r-row.l)));
@@ -200,7 +282,7 @@ export function survey(tri,quad){
      face(patch.map(v=>level(v,y)),m.color);
      // End the quay at a bridge opening, not at the old terrain above
      // the abutment. Never draw a transverse soil wall through a deck.
-     const bank=q=>walls(q,m.planes,()=>y-.18,v=>v[1],0x887962,water);
+     const bank=q=>walls(q,m.planes,()=>y-.18,v=>v[1],0x887962,water,m.axis);
      if(!routes.length)bank(patch);
      else cover(patch,routes,(q,r)=>walls(q,m.planes,()=>y-.18,
       v=>r.axis.level(r.axis.at(v[0],v[2]))-.5,0x887962,water),bank);
