@@ -1,4 +1,4 @@
-import { corner, gate, step, R, tower, center } from './layout.js';
+import { corner, gate, half, step, R, tower, center } from './layout.js';
 import { fields } from './field-plan.js';
 import { worlds } from './realm-plan.js';
 import { inward } from './spire-plan.js';
@@ -48,14 +48,27 @@ function region(p) {
   return fields[Math.floor(turn) % 5];
 }
 
-// 人還在城門裡，門外是哪裡。花要先種好，跨過門檻才不會一下子冒出來。不在門邊時為 null。
-export function beyond(p) {
-  if (p.y > 40) return null;
-  const [k, x, r] = nearest(p);
-  if (Math.abs(x) < 46 && r > corner - 62 && r < corner + 12) return fields[k];
-  const i = Math.round(turnOf(p)) % 5,
-    out = outward(p, i);
-  return i !== 1 && out > gate - 46 && out <= gate && Math.abs(p.x * Math.cos(i * step) + p.z * Math.sin(i * step)) < 46 ? worlds[i] : null;
+// 看得到、還沒走到的隔壁。花在看得見以前就要先種好，跨過交界時才不會一下子冒出來。
+// 一次最多一片花海和一處境域，傳回各自的順序，沒有就是 -1。here 是現在在哪裡。
+const SIGHT = 118;
+export function beyond(p, here) {
+  const near = { field: -1, realm: -1 },
+    [k, x, r] = nearest(p);
+  // 離牆角往外那條交界線多遠，正的在花海裡。
+  const past = (r - corner - Math.abs(x) * Math.tan(half)) * Math.cos(half);
+  if (here[0] === 'F') {
+    // 花海的兩邊各接一處境域，看靠近的那一邊。
+    if (past < SIGHT) near.realm = (k + (x > 0 ? 1 : 0)) % 5;
+  } else if (here[0] === 'W') {
+    if (past > -SIGHT) near.field = k;
+  } else if (here === 'S03') near.realm = 1;
+  else if (here[0] === 'A' && p.y < 40) {
+    // 城牆擋著，只有從門裡看得出去。
+    if (Math.abs(x) < 70 && r > corner - SIGHT) near.field = k;
+    const i = Math.round(turnOf(p)) % 5;
+    if (i !== 1 && near.field < 0 && outward(p, i) > gate - SIGHT && Math.abs(p.x * Math.cos(i * step) + p.z * Math.sin(i * step)) < 70) near.realm = i;
+  }
+  return near;
 }
 
 export function whereabouts() {

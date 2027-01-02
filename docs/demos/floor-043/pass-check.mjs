@@ -10,7 +10,15 @@ import { blankLife } from './life-plan.js';
 import { inSea } from './tide-plan.js';
 import { rooted } from './wisteria-plan.js';
 import { beyond } from './whereabouts.js';
-import { bloomReach, clutter, cover, grown, reachOf, swathe, swell } from './reach-plan.js';
+import { clutter, keepAt, limitOf, reach, shown, swell, swellAt } from './reach-plan.js';
+import { createSward } from './sward.js';
+import { room } from './barren.js';
+import { hash, key, pitch, recipes, sample } from './field-plan.js';
+import { patch, plant, planting, region, spacing } from './realm-plan.js';
+import { paved as slabs, quarryAt, roadMid, roads } from './quarry-plan.js';
+import { clearway as railway } from './rail-plan.js';
+import { clearway as vale } from './kiln-plan.js';
+import { shore } from './lava-plan.js';
 
 const { abs, cos, hypot, max, sin } = Math;
 const ground = createGround({
@@ -57,13 +65,18 @@ for (let i = 0; i < 5; i++) {
   const mid = spot(i, corner + 1, 3);
   assert.equal(porch(mid), i);
   assert(!inSea(mid));
-  assert.equal(beyond(spot(i, corner - 30)), fields[i]);
+  assert.equal(beyond({ ...spot(i, corner - 30), y: 2 }, 'A01').field, i);
   // 任務在這片花海時，從廣場指向最近的花門。
   const goal = spot(i, corner + 41, -2),
     to = lead({ x: 3, z: 14 }, goal);
   assert(hypot(to.x - spot(i, corner).x, to.z - spot(i, corner).z) < 10, gates[i][0]);
 }
-assert.equal(beyond({ x: 0, y: 2, z: -300 }), null);
+assert.deepEqual(beyond({ x: 0, y: 2, z: -300 }, 'A01'), { field: -1, realm: -1 });
+assert.equal(beyond({ x: 0, y: 2, z: -(gate - 40) }, 'A01').realm, 0);
+// 花海和境域交界的兩邊，隔壁的花都先種好。
+assert.equal(beyond({ ...spot(3, corner + 60, 60), y: 9 }, 'F08').realm, 4);
+assert.equal(beyond({ ...spot(3, corner + 60, -60), y: 9 }, 'F08').realm, 3);
+assert.equal(beyond({ ...spot(3, corner + 60, 130), y: 9 }, 'W05').field, 3);
 assert(paths(rooted()).every((o) => o.room > 4), '小路撞到樹幹');
 assert(apron.from < corner && apron.to > corner + 10);
 
@@ -76,28 +89,94 @@ for (const o of stops) {
 }
 for (const o of stops.filter((q) => q.bloom !== undefined)) assert(hypot(arrive(o).x, arrive(o).z) > gate && zoneOf(arrive(o)) === 'city');
 
-// ---- 花不會忽然冒出來 ----
-// 一株花只有在已經縮成零的時候才會加進來或拿掉。走一步，長高的幅度也不大。
-for (const kind of ['field', 'realm'])
+// ---- 花本來就長在那裡 ----
+const q = {};
+const kinds = {
+  realm: { zones: [0, 1, 2, 3, 4], from: [0, gate + 90], spec: { size: 16, pitch: spacing, rank: (i, u, v) => (hash(v, u, planting[i].seed + 29) >>> 16) & 255, make: (i, u, v) => (plant(i, u, v, q) && ((q.gene >>> 18) & 63) / 64 < room(i, q.x, q.r) ? { id: q.id, x: q.x, r: q.r } : null) } },
+  field: { zones: [0, 3], from: [4, corner + 150], spec: { size: 20, pitch, rank: (i, u, v) => (hash(v, u, i + 31 + recipes[i].seed) >>> 16) & 255, make: (i, u, v) => (sample(i, u, v, q) ? { id: q.id, x: q.x, r: q.r } : null) } },
+};
+for (const kind in kinds)
   for (const budget of [0.67, 1]) {
-    const { far, floor, step: pace } = bloomReach[kind](budget);
-    let before = Infinity;
-    for (let u = 0; u < 1; u += 1 / 256) {
-      const r = reachOf(kind, u, budget);
-      assert(r <= far + 1e-6 && r >= floor - 1e-6 && r <= before + 1e-6);
-      before = r;
-      assert(grown(r - pace, r, pace) < 1e-6 && grown(r, r, pace) === 0, `${kind} ${u}`);
-      assert(grown(3, r, pace) === 1);
-      for (let d = 0; d < far; d += 0.1) assert(abs(grown(d, r, pace) - grown(d + 0.15, r, pace)) < 0.06);
+    const o = reach[kind](budget),
+      { zones, from, spec } = kinds[kind];
+    // 每一株進場和退場都在已經縮成零的時候，縮放的幅度一步一步很小。
+    let least = Infinity;
+    for (let u = 0.5 / 256; u < 1; u += 1 / 256) {
+      const l = limitOf(u, o);
+      assert(l <= o.far && l >= o.full - 1e-9 && l <= least + 1e-9);
+      least = l;
+      assert(shown(l - o.step, u, o) < 1e-9 && shown((o.full - o.step) * 0.75, u, o) === 1);
+      for (let d = 0; d < o.far; d += 0.15) assert(abs(shown(d, u, o) - shown(d + 0.15, u, o)) < 0.12);
     }
-    const o = swathe[kind](budget);
-    assert(cover(o.near, o) === 0 && cover(o.far - o.step, o) < 1e-6 && o.near - o.step < o.near);
-    // 單株的花退場以前，成叢的已經接上，中間沒有一圈空地。
-    for (let d = 2; d < o.far - o.step - o.fall; d += 0.5) {
-      let alone = 0;
-      for (let u = 0; u < 1; u += 1 / 64) alone += grown(d, reachOf(kind, u, budget), pace) / 64;
-      assert(alone + cover(d, o) > 0.5, `${kind} ${budget} 在 ${d} 公尺處空了一圈 ${(alone + cover(d, o)).toFixed(2)}`);
+    // 抽掉的和畫大的互相抵銷，遠看一樣密。
+    for (let d = 1; d < o.far * 0.5; d++) {
+      let area = 0;
+      for (let u = 0.5 / 256; u < 1; u += 1 / 256) area += (shown(d, u, o) * swellAt(d, o)) ** 2 / 256;
+      assert(area > 0.5 && area < 1.3, `${kind} ${d} 公尺 ${area.toFixed(2)}`);
+    }
+    assert(swellAt(o.full, o) === 1 && keepAt(o.far, o) < 0.13);
+    if (budget < 1) continue;
+    for (const i of zones) {
+      // 一路走六十公尺。附近該有的花一直都在，沒有新長的，也沒有不見的。
+      const sward = createSward(spec),
+        near = o.full * 0.7;
+      let [x, r] = from,
+        held = null,
+        total = 0;
+      sward.tend(i, x, r, o, Infinity);
+      for (let k = 0; k < 46; k++) {
+        r += o.step;
+        // 每一步等於四分之一秒，中間有八幀可以備料。
+        for (let n = 0; n < 8; n++) sward.tend(i, x, r, o, 4);
+        const now = new Map();
+        sward.each(x, r, o, () => false, (p, ds) => now.set(p.id, p));
+        if (held) {
+          for (const [id, p] of now) if (hypot(p.x - x, p.r - r) < near) assert(held.has(id), `第 ${i} 區有花忽然長出來`);
+          for (const [id, p] of held) if (hypot(p.x - x, p.r - r) < near) assert(now.has(id), `第 ${i} 區有花忽然不見`);
+        }
+        held = now;
+        total = max(total, now.size);
+      }
+      // 逐格重算，和鋪出來的一模一樣，一株不少。
+      let want = 0;
+      for (let u = Math.floor((x - near) / spec.pitch); u <= (x + near) / spec.pitch; u++)
+        for (let v = Math.floor((r - near) / spec.pitch); v <= (r + near) / spec.pitch; v++) {
+          const p = spec.make(i, u, v);
+          if (p && hypot(p.x - x, p.r - r) < near) (want++, assert(held.has(key(u, v))));
+        }
+      assert(total > 300, `${kind} ${i} 只有 ${total} 株`);
+      assert(want >= 0);
     }
   }
+
+// ---- 不該長花的地方 ----
+{
+  const counts = [0, 0, 0, 0, 0];
+  for (let i = 0; i < 5; i++)
+    for (let r = gate + 2; r < gate + 640; r += 0.9)
+      for (let x = -46; x <= 46; x += 0.9) {
+        if (!region(i, x, r, 0.5)) continue;
+        const free = room(i, x, r);
+        assert(free >= 0 && free <= 1);
+        if (i === 0 && railway(x, r)) assert.equal(free, 0);
+        if (i === 2 && r < 1440 && abs(x - (32 * sin(0.012 * (r - gate)))) < 0.9) assert(free < 0.02, '林道中間長了花');
+        if (i === 3 && (vale(x, r) || shore(x, r) < 0.4)) assert.equal(free, 0);
+        if (i === 4) {
+          const o = roads.find((e) => r >= e.from && r < e.to);
+          if (slabs(x, r) || (o && abs(x - roadMid(r)) < o.half)) assert.equal(free, 0, `石板上長了花 ${x.toFixed(1)},${r.toFixed(1)}`);
+          if (abs(x) < 20 && r > 1200 && r < 1424) assert.equal(free, 0);
+        }
+        counts[i] += free;
+      }
+  assert(counts.every((n) => n > 9000), counts.join());
+}
+// 成叢的地方和空地都有，不是到處一樣薄。
+for (let i = 0; i < 5; i++) {
+  let full = 0,
+    none = 0,
+    all = 0;
+  for (let r = gate + 160; r < gate + 900; r += 7) for (let x = -160; x <= 160; x += 7) (all++, (full += +(patch(i, x, r) > 0.8)), (none += +(patch(i, x, r) < 0.1)));
+  assert(full / all > 0.2 && none / all > 0.12, `第 ${i} 境 成叢 ${(full / all).toFixed(2)} 空地 ${(none / all).toFixed(2)}`);
+}
 assert(swell(clutter.far - clutter.step) === 0 && swell(clutter.full) === 1);
-console.log('pass ok：五座花門走得通，花草由遠而近慢慢長出來');
+console.log('pass ok：五座花門走得通，花固定長在原地，路面上沒有花');

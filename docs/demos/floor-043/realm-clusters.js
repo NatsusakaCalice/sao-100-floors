@@ -42,7 +42,8 @@ const branch = new T.CylinderGeometry(0.8, 1, 1, 7);
 const pebble = cobble(47, 3),
   clay = strata(4, true),
   // 算擋路範圍用的簡單形狀。
-  plain = new Map([[pebble, cobble(47, 1)]]);
+  rough = cobble(47, 1),
+  plain = new Map([[pebble, rough]]);
 const scale = [1.31, 0.87, 1.08, 0.84, 1.23];
 function nearby(i, x, r, visit, far = 39) {
   const u = Math.floor(x / width),
@@ -110,7 +111,7 @@ export function clusterStream(parent) {
     });
   }
   let then = 0;
-  // 遠處的從地裡長出來，鏡頭背後的不畫。view 是鏡頭看得到的範圍。
+  // 百公尺外才淡出，鏡頭背後的不畫。view 是鏡頭看得到的範圍。
   function draw(i, x, r, reset, view) {
     const span = Math.min(0.1, Math.max(0, clock.value - then));
     then = clock.value;
@@ -125,6 +126,7 @@ export function clusterStream(parent) {
         if (i === 4 && clearing(p.x, p.r)) return;
         if (ds > 196 && view && culled(view, dx, dr, ds, 6)) return;
         p.grow = swell(Math.sqrt(ds));
+        p.far = ds > clutter.plain ** 2;
         if (p.grow < 0.02) return;
         p.y = realmFloor(i, p.x, p.r);
         visible.push(p);
@@ -145,7 +147,10 @@ export function clusterStream(parent) {
       else next = Math.min(next, end - 4);
     }
     for (const mesh of pieces.values()) mesh.count = 0;
+    // 遠處的石塊換成面數少的同一塊，位置和大小都一樣。
+    let distant = false;
     function add(geo, mat, color, x, y, z, sx, sy, sz, a, b = 0, f = 0) {
+      if (distant) geo = plain.get(geo) ?? geo;
       const id = geo.id + '-' + mat.id;
       if (!pieces.has(id)) {
         const mesh = new T.InstancedMesh(geo, mat, capacity);
@@ -167,6 +172,7 @@ export function clusterStream(parent) {
       mesh.setColorAt(k, c.set(color));
     }
     for (const p of visible) {
+      distant = p.far;
       const o = i === 1 && adrift.get(p.id);
       if (o) {
         // 剛碰到時漂得快，越來越慢。
@@ -252,6 +258,7 @@ export function clusterStream(parent) {
         mold = null;
       }
     }
+    distant = false;
     // 熔岩岸邊堆著被推上來的碎石，一路沿著岸走。
     if (i === 3) {
       const u0 = Math.round(x / 2.3),

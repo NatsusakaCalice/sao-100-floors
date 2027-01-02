@@ -779,11 +779,11 @@ function render(waterOnly) {
   }
   fauna = creatures?.(p, atlas, !!theatre?.herd) ?? null;
   fauna?.write(camera, renderer.getDrawingBufferSize(frameSize).multiplyScalar(closeView() ? finish.share : 1).round());
-  const next = !inField && zone < 0 && !top && !atlas && /^A0/.test(here) ? beyond(p) : null,
-    ahead = next ? habitatIds.indexOf(next) : -1;
+  const near = top || atlas || !afoot() ? null : beyond(p, here),
+    sown = !inField && near?.field >= 0 ? fields[near.field] : here;
   scene.userData.strolling = afoot();
-  flowers(p, next && ahead < 0 ? next : here, budget, evening, camera);
-  realms.update(ahead < 0 ? zone : ahead, p, budget, camera, ahead >= 0);
+  flowers(p, sown, budget, evening, camera, sown !== here);
+  realms.update(zone < 0 && near ? near.realm : zone, p, budget, camera, zone < 0);
   if (address || shop >= 0 || /^[FEW]/.test(here)) spire.roof.visible = false;
   // 從廣場向外看，視錐止於市區霧層內，天空同步縮入遠裁面。
   const localPlaza = here === 'C01' && p.length() < 126 && p.y < 30;
