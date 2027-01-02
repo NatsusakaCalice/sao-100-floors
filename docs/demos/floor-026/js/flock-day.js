@@ -8,7 +8,7 @@ const { sin, cos, atan2, hypot, exp, min, max, abs, ceil, floor } = Math;
 const LEAD = 0, FRIEND = 1, CLIMBERS = [2, 3], FEW = [4, 5, 10, 14, 18, 26, 30, 34, 38, 42]; // FEW: two goats and eight sheep that graze apart when something needs them to
 const TREE_FROM = 35, TREE_AT = 39.6, CLIMB_DOWN = 63.5, FRIEND_GOES = 72; // minutes
 const COMES_AFTER = 45; // seconds of sitting, from environment.yaml (tree_rest)
-const TO_TREE = [[150, -44], [96, -30], [66, -14], [47, -8]], TO_FRIEND = [[150, -44], [96, -30], [72, 2], [50, 24], [20, 30]], FROM_TREE = [[46, -3], [56, 22]];
+const TO_TREE = [[150, -44], [96, -30], [66, -14], [47, -8]], TO_FRIEND = [[150, -44], [96, -30], [72, 2], [50, 24], [20, 30]], FROM_TREE = [[46, -3], [58, 2], [57, 22]];
 const HOME = { x: -4, z: 20, r: 4 }; // where the friendly goat grazes, near the seat
 const EWE_FROM = 36, EWE_THERE = 41, EWE_GOES = 71.5, EWE_HOME = { x: 9, z: 19, r: 4.5 }; // the same for the mother, once her lamb is back
 
@@ -52,25 +52,34 @@ export function createFlockDay({ flock, solid, tree }) {
   }
 
   // ---- Finding a way round the trunk and its roots ----
-  const CELL = .8, HALF = 36, N = 2 * ceil(HALF / CELL), cell = v => clamp(floor((v + HALF) / CELL), 0, N - 1), spot = i => (i + .5) * CELL - HALF;
-  let blocked = null;
+  const CELL = .8, HALF = 58, /* past the end of the longest root */ N = 2 * ceil(HALF / CELL), cell = v => clamp(floor((v + HALF) / CELL), 0, N - 1), spot = i => (i + .5) * CELL - HALF;
+  const THROUGH = 90; // how much longer a step through a root counts: round its tip is always shorter, unless there is no other way out
+  let blocked = null; const inside = p => hypot(p.x, p.z) < HALF - 2;
+  function look() { // what stands there, as a grid
+    blocked = new Uint8Array(N * N); for (const s of still) for (let j = cell(s.z - s.r - .5); j <= cell(s.z + s.r + .5); j++) for (let i = cell(s.x - s.r - .5); i <= cell(s.x + s.r + .5); i++) if (hypot(spot(i) - s.x, spot(j) - s.z) < s.r + .42) blocked[j * N + i] = 1;
+  }
+  const clear = (a, b) => { const l = hypot(b.x - a.x, b.z - a.z), n = ceil(l / .4); for (let k = 0; k <= n; k++) { const x = mix(a.x, b.x, k / n), z = mix(a.z, b.z, k / n); if (abs(x) < HALF && abs(z) < HALF && blocked[cell(z) * N + cell(x)]) return false; } return true; };
   function wayTo(from, to) {
-    if (!blocked) { blocked = new Uint8Array(N * N); for (const s of still) for (let j = cell(s.z - s.r - .5); j <= cell(s.z + s.r + .5); j++) for (let i = cell(s.x - s.r - .5); i <= cell(s.x + s.r + .5); i++) if (hypot(spot(i) - s.x, spot(j) - s.z) < s.r + .42) blocked[j * N + i] = 1; }
-    const inside = p => hypot(p.x, p.z) < HALF - 2; if (!inside(from)) return [to];
+    if (!blocked) look(); if (!inside(from)) return [to];
     const r = hypot(to.x, to.z), goal = inside(to) ? to : { x: to.x / r * (HALF - 3), z: to.z / r * (HALF - 3) }, cost = new Float32Array(N * N).fill(Infinity), rings = [[cell(goal.z) * N + cell(goal.x)]], start = cell(from.z) * N + cell(from.x); cost[rings[0][0]] = 0;
     for (let k = 0; k < rings.length; k++) for (const c of rings[k] ?? []) { // out from the goal, nearest first
       if (cost[c] < k * .5 - .5) continue; const ci = c % N, cj = floor(c / N);
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const i = ci + di, j = cj + dj; if ((!di && !dj) || i < 0 || j < 0 || i >= N || j >= N) continue; const n = j * N + i, w = cost[c] + (di && dj ? 1.414 : 1) * (blocked[n] ? 9 : 1); if (w < cost[n] - 1e-4) { cost[n] = w; (rings[floor(w * 2)] ??= []).push(n); } }
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const i = ci + di, j = cj + dj; if ((!di && !dj) || i < 0 || j < 0 || i >= N || j >= N) continue; const n = j * N + i, w = cost[c] + (di && dj ? 1.414 : 1) * (blocked[n] ? THROUGH : 1); if (w < cost[n] - 1e-4) { cost[n] = w; (rings[floor(w * 2)] ??= []).push(n); } }
     }
     const steps = []; let c = start; for (let k = 0; k < 400 && cost[c] > 0; k++) { let best = c; const ci = c % N, cj = floor(c / N); for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const i = ci + di, j = cj + dj; if (i >= 0 && j >= 0 && i < N && j < N && cost[j * N + i] < cost[best]) best = j * N + i; } if (best === c) break; c = best; steps.push({ x: spot(c % N), z: spot(floor(c / N)) }); }
-    const clear = (a, b) => { const l = hypot(b.x - a.x, b.z - a.z), n = ceil(l / .4); for (let k = 0; k <= n; k++) if (blocked[cell(mix(a.z, b.z, k / n)) * N + cell(mix(a.x, b.x, k / n))]) return false; return true; };
     const way = []; let here = from; for (let k = 0; k < steps.length;) { let far = k; while (far + 1 < steps.length && clear(here, steps[far + 1])) far++; way.push(here = steps[far]); k = far + 1; }
     if (way.length && inside(to)) way.pop(); way.push(to); return way;
   }
+  /** Where to head for now to get to a place that may be moving: straight there, or first round the trunk or the low bough if they are between. */
+  function toward(b, dt, to) {
+    if (!blocked) look(); if (!inside(b)) { b.round = null; return to; }
+    if ((b.again = (b.again ?? b.seed) - dt) < 0) { b.again = .8 + .4 * b.seed; b.round = clear(b, to) ? null : wayTo(b, to); } if (!b.round) return to;
+    while (b.round.length > 1 && hypot(b.round[0].x - b.x, b.round[0].z - b.z) < 1.1) b.round.shift(); return b.round.length > 1 ? b.round[0] : to;
+  }
   /** Follow b.way, a list of places. Returns true once it is there. */
-  function follow(b, dt, speed, you) {
+  function follow(b, dt, speed, you, yields) {
     const goal = b.way[0]; if (!goal) return true;
-    const left = life.travel(b, dt, { ...goal, speed }, you); if (left < (b.way.length > 1 ? 1.1 : .3)) b.way.shift(); return !b.way.length;
+    const left = life.travel(b, dt, { ...goal, speed }, you, yields); if (left < (b.way.length > 1 ? 1.1 : .3)) b.way.shift(); return !b.way.length;
   }
   function face(b, angle, dt) { const off = turnTo(angle - b.facing); b.facing += clamp(off, -1, 1) * min(1, dt * 1.7); b.pace += ((abs(off) > .12 ? .16 : 0) - b.pace) * (1 - exp(-dt * 6)); if (b.pace < .02) b.pace = 0; return abs(off); }
 
@@ -103,7 +112,7 @@ export function createFlockDay({ flock, solid, tree }) {
   }
 
   // ---- Everyone else ----
-  function put(b, i, h) { route.place(i, h, P); Object.assign(b, { x: P.x, z: P.z, y: undefined, pace: 0, floor: null, act: null, way: null, watching: null, goal: null, looks: 0, seen: null, role: null, facing: h.moving ? atan2(P.tx, P.tz) : 6.283 * hash(i, 91 + h.stop), lying: asleep ? 1 : 0, liesDown: asleep }); }
+  function put(b, i, h) { route.place(i, h, P); Object.assign(b, { x: P.x, z: P.z, y: undefined, pace: 0, floor: null, act: null, way: null, round: null, again: undefined, watching: null, goal: null, looks: 0, seen: null, role: null, facing: h.moving ? atan2(P.tx, P.tz) : 6.283 * hash(i, 91 + h.stop), lying: asleep ? 1 : 0, liesDown: asleep }); }
   /** Put everyone where they belong at this minute, at once. */
   function settle(minute) {
     const h = route.head(minute); asleep = !h.moving && (h.stop === 0 || h.stop === route.stops.length - 1); beasts.forEach((b, i) => put(b, i, h));
@@ -127,18 +136,18 @@ export function createFlockDay({ flock, solid, tree }) {
     b.fright ??= { gone: false }; b.mute = t < 14; b.act = 'warned'; b.liesDown = false; b.goal = null;
     const away = atan2(alarm.wx, alarm.wz), ahead = { x: b.x + alarm.wx * 30, y: (b.y ?? 0) + .7, z: b.z + alarm.wz * 30 };
     if (t < -6 + (goat ? .3 : .25 + 1.1) * luck) {
-      b.wants = 'look'; if (goat) { const off = turnTo(away + .16 * (luck - .5) - b.facing); b.watching = ahead; if (t < -11.6 + .5 * luck) { life.stir(b, dt, null); return true; } if (abs(off) > .1) { face(b, away + .16 * (luck - .5), dt * 1.7); b.x += sin(b.facing) * b.pace * dt; b.z += cos(b.facing) * b.pace * dt; } else life.stir(b, dt, t > -9.2 + .5 * luck && t < -8 + .5 * luck ? { x: ahead.x, z: ahead.z, speed: .7 } : null); }
+      b.wants = 'look'; if (goat) { const off = turnTo(away + .16 * (luck - .5) - b.facing); b.watching = ahead; if (t < -11.6 + .5 * luck) { life.stir(b, dt, null); return true; } if (abs(off) > .1) { face(b, away + .16 * (luck - .5), dt * 1.7); b.x += sin(b.facing) * b.pace * dt; b.z += cos(b.facing) * b.pace * dt; } else life.stir(b, dt, t > -9.2 + .5 * luck && t < -8 + .5 * luck ? { x: ahead.x, z: ahead.z, speed: .7 } : null, you); }
       else { b.watching = alarm; life.stir(b, dt, null); } return true;
     }
     if (!b.fright.to) { const far = 17 + 11 * hash(i, 58), side = 7 * (hash(i, 59) - .5); b.fright.to = { x: b.x + alarm.wx * far - alarm.wz * side, z: b.z + alarm.wz * far + alarm.wx * side, speed: goat ? 4.7 : 4.0 + .6 * luck }; }
-    if (!b.fright.gone) { b.watching = null; b.wants = 'stand'; if (life.stir(b, dt, b.fright.to) < 1.1 || t > 3) b.fright.gone = true; return true; }
+    if (!b.fright.gone) { b.watching = null; b.wants = 'stand'; if (life.stir(b, dt, b.fright.to, you) < 1.1 || t > 3) b.fright.gone = true; return true; }
     b.wants = 'look'; b.twist = 2.3; b.watching = t > .3 ? alarm : null; life.stir(b, dt, null); return true; // and look back at where it was
   }
   function withFlock(b, i, dt, h, you) {
     if (alarm && !b.role && (b.fright || hypot(b.x - alarm.x, b.z - alarm.z) < 100) && warned(b, i, dt)) return;
     route.place(i, h, P); const dx = P.x - b.x, dz = P.z - b.z, far = hypot(dx, dz), ahead = dx * P.tx + dz * P.tz;
     const own = b.seen ? ((P.x - b.seen.x) * P.tx + (P.z - b.seen.z) * P.tz) / max(dt, .001) : h.speed; b.seen = { x: P.x, z: P.z }; b.drift = mix(b.drift ?? own, clamp(own, -1, 3), min(1, dt * 3));
-    if (b.role === 'back') { if (far < 4) b.role = null; else { b.way ??= wayTo(b, { x: P.x, z: P.z }); if (b.way.length < 2) { const on = h.moving ? 6 : 0; b.way = [{ x: P.x + P.tx * on, z: P.z + P.tz * on }]; } follow(b, dt, clamp(.9 + far * .02 + (h.moving ? .8 : 0), 1.2, 2.4), you); if (!b.way.length) b.way = null; return; } }
+    if (b.role === 'back') { if (far < 4) b.role = null; else { b.way ??= wayTo(b, { x: P.x, z: P.z }); if (b.way.length < 2) { const on = h.moving ? 6 : 0; b.way = [toward(b, dt, { x: P.x + P.tx * on, z: P.z + P.tz * on })]; } follow(b, dt, clamp(.9 + far * .02 + (h.moving ? .8 : 0), 1.2, 2.4), you); if (!b.way.length) b.way = null; return; } }
     if (far > 90) return put(b, i, h);
     const lead = i === LEAD, soon = h.leaves * 60; // before it leads them on, the leader looks back once
     if (lead && !h.moving && soon < 30 && !asleep) {
@@ -148,10 +157,10 @@ export function createFlockDay({ flock, solid, tree }) {
     if (b.twist && h.moving) { b.twist = 0; b.watching = null; }
     if (h.moving) {
       const setOff = b.act === 'travel' ? ahead > -1.6 : ahead > (lead ? .3 : 2.3) || (far > 7 && ahead > 0);
-      if (setOff) { life.travel(b, dt, { x: P.x + P.tx * 1.4, z: P.z + P.tz * 1.4, speed: clamp(b.drift + .34 * (ahead - .2), 0, h.speed > 1.9 ? 2.8 : 2.4) }, lead ? null : you); return; }
+      if (setOff) { life.travel(b, dt, { ...toward(b, dt, { x: P.x + P.tx * 1.4, z: P.z + P.tz * 1.4 }), speed: clamp(b.drift + .34 * (ahead - .2), 0, h.speed > 1.9 ? 2.8 : 2.4), moves: true }, you, !lead); return; }
       b.home = { x: b.x, z: b.z, r: 1.4 }; return life.live(b, dt, { player: you, asleep: false });
     }
-    if (far > 7.5 || (b.act === 'travel' && far > 1.2)) return life.travel(b, dt, { x: P.x, z: P.z, speed: clamp(.5 + far * .1, .6, 1.8) }, you);
+    if (far > 7.5 || (b.act === 'travel' && far > 1.2)) return life.travel(b, dt, { ...toward(b, dt, P), speed: clamp(.5 + far * .1, .6, 1.8) }, you);
     b.home = { x: P.x, z: P.z, r: 4.2 }; life.live(b, dt, { player: you, asleep });
   }
 
@@ -167,8 +176,7 @@ export function createFlockDay({ flock, solid, tree }) {
   function seeks(b, dt) {
     if (b.role !== 'seeks') { b.role = 'seeks'; b.way = null; b.again = 0; b.fright = null; b.mute = false; b.goal = null; b.act = 'seeks'; }
     const far = hypot(seek.x - b.x, seek.z - b.z), on = !seek.stays && far > seek.near + (b.pace > .1 ? 0 : .9); b.watching = far < 14 && !seek.grazes && !seek.lies ? seek : null; b.liesDown = !on && !!seek.lies; b.wants = !on ? seek.grazes ? 'graze' : seek.lies ? 'stand' : 'look' : 'stand'; if (!on) { b.way = null; return void life.stir(b, dt, null); }
-    if (hypot(b.x, b.z) < HALF + 4 && (b.again = (b.again ?? 0) - dt) < 0) { b.again = 1.5; b.way = wayTo(b, seek); } const goal = b.way?.length ? b.way[0] : seek;
-    if (life.stir(b, dt, { x: goal.x, z: goal.z, speed: clamp(.5 + (far - seek.near) * .6, .7, seek.most ?? 4.3) }) < 1 && b.way?.length > 1) b.way.shift();
+    const { x, z } = toward(b, dt, seek); life.stir(b, dt, { x, z, speed: clamp(.5 + (far - seek.near) * .6, .7, seek.most ?? 4.3) }, you);
   }
 
   const you = { x: 0, y: 0, z: 0, speed: 0 };
@@ -194,7 +202,7 @@ export function createFlockDay({ flock, solid, tree }) {
       } else if (CLIMBERS.includes(i) && b.role && b.role !== 'back') {
         const way = ways[b.climbs], foot = way.at(0);
         if (b.role === 'toTree') { if (follow(b, dt, 1.35, you)) { b.role = 'foot'; b.way = wayTo(b, foot); } }
-        else if (b.role === 'foot') { if (follow(b, dt, .9, null)) { const other = beasts[CLIMBERS[1 - b.climbs]]; if (other.floor && other.u < 2.2) { b.way = [foot]; b.wants = 'look'; return; } b.role = 'perch'; b.u = 0; b.aim = mix(way.from, way.end, .8); b.floor = way.top; b.act = null; } }
+        else if (b.role === 'foot') { if (hypot(you.x - foot.x, you.z - foot.z) < 1 && hypot(b.x - foot.x, b.z - foot.z) < 1.8) { b.wants = 'look'; return void life.stir(b, dt, null, you); } /* you are standing where it climbs up: it waits */ if (follow(b, dt, .9, you, false)) { const other = beasts[CLIMBERS[1 - b.climbs]]; if (other.floor && other.u < 2.2) { b.way = [foot]; b.wants = 'look'; return; } b.role = 'perch'; b.u = 0; b.aim = mix(way.from, way.end, .8); b.floor = way.top; b.act = null; } }
         else if (b.role === 'leaves') { if (follow(b, dt, 1.4, you)) { b.role = 'back'; b.way = null; } }
         else if (minute < CLIMB_DOWN) perch(b, dt);
         else { b.wants = 'stand'; b.watching = null; if (climb(b, dt, 0, .8) < .1) { b.floor = null; b.role = 'leaves'; b.way = [...wayTo(b, { x: FROM_TREE[0][0], z: FROM_TREE[0][1] }).slice(0, -1), ...FROM_TREE.map(([x, z]) => ({ x, z }))]; } }

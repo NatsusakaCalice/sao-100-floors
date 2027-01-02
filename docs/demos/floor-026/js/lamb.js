@@ -204,7 +204,7 @@ export function createLamb({ flock, herd, solid, tree }) {
       if ((C.looks -= dt) < -14 - 8 * L.seed) C.looks = 3.6; if (C.looks > 0 || C.gone > 1) { L.wants = 'look'; L.watching = you; } return; // now and then it looks up at you
     }
     if (away(ewe) < 4) { company = null; begin('follows', 0); return; } // back to its mother
-    if (!C.way || C.t > 2) { C.t = 0; C.way = herd.wayTo(L, beside(-.35, .9)); } if (life.stir(L, dt, { ...C.way[0], speed: 2.9 }) < 1 && C.way.length > 1) C.way.shift(); hopping(dt, .6);
+    if (!C.way || C.t > 2) { C.t = 0; C.way = herd.wayTo(L, beside(-.35, .9)); } if (life.stir(L, dt, { ...C.way[0], speed: 2.9 }, you) < 1 && C.way.length > 1) C.way.shift(); hopping(dt, .6);
   }
   function next() {
     const n = chance(), near = hypot(you.x - L.x, you.z - L.z) < 3;
@@ -234,7 +234,7 @@ export function createLamb({ flock, herd, solid, tree }) {
       if (gap > 5) cry(); L.liesDown = false; hopping(dt, ewe.fright ? .2 : .45);
       // The quick way round is not through her.
       const through = gap < 1.5 && ((L.x - ewe.x) * (p.x - ewe.x) + (L.z - ewe.z) * (p.z - ewe.z)) < 0, round = through ? { x: ewe.x - sin(ewe.facing) * 1.25, z: ewe.z - cos(ewe.facing) * 1.25 } : goal;
-      life.stir(L, dt, far > .25 || through ? { ...round, speed: clamp(ewe.pace + 1.1 * (far - .15), through ? 1.3 : .25, 4.9) } : null);
+      life.stir(L, dt, far > .25 || through ? { ...round, speed: clamp(ewe.pace + 1.1 * (far - .15), through ? 1.3 : .25, 4.9), moves: ewe.pace > .3 } : null, you);
       if (far < .35 && still()) { if (thirsty === 1) { thirsty = 2; begin('drinks', 16); } else begin('stands', between(1, 3)); } return;
     }
     if (thirsty === 2 && act !== 'drinks') thirsty = 0; if ((left -= dt) < 0) next();
@@ -245,7 +245,7 @@ export function createLamb({ flock, herd, solid, tree }) {
     } L.latched = false;
     if (act === 'plays') {
       const goal = goals[0]; if (!goal) { life.stir(L, dt, null); if (L.pace < .3 && !L.hopped) { L.hopped = true; L.hop(.24); left = min(left, 1.2); } return; }
-      L.hopped = false; if (life.stir(L, dt, { ...goal, speed: 3.1 }) < .7) goals.shift(); hopping(dt, 1.3); return;
+      L.hopped = false; if (life.stir(L, dt, { ...goal, speed: 3.1 }, you) < .7) goals.shift(); hopping(dt, 1.3); return;
     }
     if (act === 'nibbles' && gap > 1.6) { const p = beside(.1, .9); life.stir(L, dt, { ...p, speed: .5 }); return; }
     if (act === 'stands' && quiet < 0 && chance() < dt * .1) cry(.7);
