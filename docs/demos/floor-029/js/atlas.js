@@ -1,15 +1,17 @@
+import { pen } from './lang.js';
 import { survey, tilt } from './survey.js';
 import { PATHS, STAKES } from './world.js';
 import { ICE } from './ice.js';
 import { pins } from './journal.js';
+import { inZone } from './gazetteer.js';
 
-const tint={quest:'#d9c6ff',stamp:'#ffd276',seam:'#61eee0',forge:'#ffa887'};
+const tint={quest:'#d9c6ff',stamp:'#ffd276',seam:'#61eee0',forge:'#ffa887',tale:'#ffb45e'};
 const N=1000, bound=(n,a,b)=>Math.max(a,Math.min(n,b));
 // 湖面每次打開重讀即時承重，其餘地形沿用初次繪製的高程、坡向和等高線。
 function terrain(ui) {
   const W=ui.G.W, S=720, off=document.createElement('canvas');
   off.width=off.height=S;
-  const ctx=off.getContext('2d'), im=ctx.createImageData(S,S), d=im.data, lake=[];
+  const ctx=pen(off.getContext('2d')), im=ctx.createImageData(S,S), d=im.data, lake=[];
   const heights=new Float32Array(S*S);
   for(let j=0;j<S;j++)for(let i=0;i<S;i++){
     const x=i-360,z=j-420,k=j*S+i;
@@ -32,7 +34,7 @@ function terrain(ui) {
   };
 }
 export function atlas(ui,h){
-  const G=ui.G,W=G.W,V=G.voyage,c=h('canvas',{id:'big',width:N,height:N,'aria-label':'薄冰湖地圖，可拖曳、縮放並點選圖示'}),x=c.getContext('2d');
+  const G=ui.G,W=G.W,V=G.voyage,c=h('canvas',{id:'big',width:N,height:N,'aria-label':'薄冰湖地圖，可拖曳、縮放並點選圖示'}),x=pen(c.getContext('2d'));
   const btn=(t,fn)=>h('button',{on:fn},t);
   const desc=h('div',{cls:'plotInfo'});
   const list=pins(G);
@@ -146,7 +148,7 @@ export function atlas(ui,h){
       line([[0,72],...STAKES,[0,-116]],'#c74832',4,[9,8]);
       STAKES.forEach(([a,b],i)=>dot(...P(a,b),8,G.Q.i>5||i<G.Q.n?'#ffbe58':'#152531','white'));
     }
-    const landmarks=[['八拱橋',-88,-310],['西坡風車',-108,149],['東岸船村',132,132]];
+    const landmarks=[['八拱橋',-88,-310],...inZone(-1).filter(p=>p.safe&&p.id!=='town').map(p=>[p.zh,p.x,p.z])];
     for(const [t,a,b] of [...ui.marks(G),...landmarks]){
       if(s>470 && (t==='渡線堂'||t==='霧燈塔'))continue;
       if(s<210 && t==='繫舟鎮')continue;
@@ -156,13 +158,13 @@ export function atlas(ui,h){
     }
     hit=[];
     for(const p of list){
-      if(p.kind!==mode && !(mode==='quest'&&p.kind==='forge'))continue;
+      if(p.kind!==mode && !(mode==='quest'&&['forge','tale'].includes(p.kind)))continue;
       const [u,v]=P(p.x,p.z);
       if(u<0||u>N||v<0||v>N)continue;
       hit.push({p,u,v});
       dot(u,v,p===picked?24:19,'#142938',tint[p.kind],4);
       x.fillStyle=tint[p.kind];x.font='bold 24px system-ui';x.textAlign='center';
-      x.fillText(({quest:'!',stamp:'印',seam:'◆',forge:'鍛'})[p.kind],u,v+8);
+      x.fillText(({quest:'!',stamp:'印',seam:'◆',forge:'鍛',tale:'話'})[p.kind],u,v+8);
     }
     if(target){
       x.save();x.translate(...P(target.x,target.z));x.rotate(.7854);x.fillStyle='#da3725';x.strokeStyle='white';x.lineWidth=3;
@@ -186,7 +188,7 @@ export function atlas(ui,h){
     desc.replaceChildren(p?h('span',{},p.name_zh+'　'+Math.round(Math.hypot(hero.x-p.x,hero.z-p.z))+' m'):'拖曳移動，點標記可追蹤',
       p?btn('追蹤',()=>V.follow(p.id)):btn('主線',()=>V.follow('')));
   }
-  for(const [id,n] of [['quest','委託與鍛造'],['stamp','郵戳'],['seam','採集']]) {
+  for(const [id,n] of [['quest','委託與故事'],['stamp','郵戳'],['seam','採集']]) {
     const b=btn(n,()=>{mode=id;info(null); for(const e of filter.children)e.classList.toggle('sel',e===b);redraw();});
     filter.append(b); b.classList.toggle('sel',mode===id);
   }
