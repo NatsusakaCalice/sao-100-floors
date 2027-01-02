@@ -31,6 +31,8 @@ const MOBILE_PIXEL_RATIO_CAP = 1.25;
 // 低於 SLOW_FPS 算慢。低於 STUCK_FPS 時動態解析度會把長幀當成載入而略過，不能等它先降到底。
 const SLOW_FPS = 22;
 const STUCK_FPS = 4;
+// 換區後先讓首幀編譯與上傳做完，再開始測速。
+const SETTLE_MS = 2000;
 
 // iPadOS 預設自稱 Macintosh，只能靠觸控點數分辨。
 const isMobile = (nav) => !!nav?.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(nav?.userAgent ?? '') ||
@@ -68,7 +70,7 @@ export function createGfxGuard({
   const hardwareTier = detectHardwareTier(gl, win);
   const protectedResources = new Set(keep);
   const extra = new Set(resources);
-  const released = new WeakSet();
+  let pending = new Set();
   const rebuilders = new Set();
   const rebakes = new Map();
   const pausedPasses = new Set();
@@ -87,6 +89,9 @@ export function createGfxGuard({
   let lastDrop = -Infinity;
   let softShadows = false;
   let renders = false;
+  let settling = false;
+  let settleUntil = -Infinity;
+  let programs = 0;
 
   const ui = createRecoveryUi(doc, () => {
     const url = new URL(page.href);
@@ -118,10 +123,14 @@ export function createGfxGuard({
   function applyShadows(reason) {
     const shadows = renderer?.shadowMap;
     const enabled = !!originalShadows && TIER_PRESETS[tier].enableShadows;
-    if (!shadows || shadows.enabled === enabled) return;
+    const soft = !enabled && reason === 'slow-frames' && !recompileShadows;
+    // 自動降檔留下的陰影取樣，等玩家自己選了低檔再重編拿掉。
+    const stripping = softShadows && !enabled && !soft;
+    if (!shadows || (shadows.enabled === enabled && !stripping)) return;
     shadows.enabled = enabled;
-    softShadows = !enabled && reason === 'slow-frames' && !recompileShadows;
-    syncShadows(!softShadows);
+    softShadows = soft;
+    // 恢復時也要標記全部材質：低檔期間才編譯的沒有陰影取樣。編過的會沿用舊 program，不會重新編譯。
+    syncShadows(!soft);
   }
 
   // 舊 shader 還在取樣陰影，新加的燈光沒有靜音會讓畫面變暗。
@@ -139,9 +148,10 @@ export function createGfxGuard({
   }
 
   function setTier(next, reason) {
-    if (tier === next) return;
+    const changed = tier !== next;
     tier = next;
     applyShadows(reason);
+    if (!changed) return;
     applyPasses();
     onTierChange?.({ tier, config: TIER_PRESETS[tier], reason });
   }
@@ -156,6 +166,12 @@ export function createGfxGuard({
   function report(action) {
     try { action?.(); } catch (error) { onError(error); }
   }
+
+  function warnTextures(list, text) {
+    if (list.length) console.warn(`[gfx-guard] 有 ${list.length} 張 RenderTarget 貼圖${text}`, list.map((value) => value.name || value.uuid));
+  }
+
+  const warnOrphans = (list) => warnTextures(list, '找不到所屬的 RenderTarget，無法釋放。請用 gfx.track(target) 登記目標本身。');
 
   function contextLost(event) {
     if (state === 'disposed') return;
@@ -181,14 +197,16 @@ export function createGfxGuard({
     try {
       // Three.js 先恢復自己的 renderer；裸 WebGL 由呼叫端重建 GPU 物件。
       if (!renderer && !restore && !rebuilders.size && !rebakes.size) throw new Error('原生 WebGL 需要 restore 回呼重建繪圖資源');
-      const baked = rebuilders.size + rebakes.size;
       for (const rebuildOne of [...rebakes.values(), ...rebuilders]) {
+        if (!rebuildOne) continue;
         await rebuildOne({ signal });
         if (signal.aborted) return;
       }
-      const lost = baked || restore ? [] : gpuOnlyTextures([scene, ...extra], renderer);
-      if (lost.length) {
-        console.warn(`[gfx-guard] 有 ${lost.length} 張 RenderTarget 貼圖沒有登記重烤。只畫一次的會變黑，請用 gfx.track(target, { rebake })。`, lost.map((value) => value.name || value.uuid));
+      // 有通用的重建函式時，無從得知它處理了哪些。
+      if (!restore && !rebuilders.size) {
+        const known = new Set([...rebakes.keys()].flatMap((value) => value.textures ?? value.texture ?? value));
+        const lost = gpuOnlyTextures([scene, ...extra], renderer).filter((value) => !known.has(value));
+        warnTextures(lost, '沒有登記重烤。只畫一次的會變黑，請用 gfx.track(target, { rebake })，每幀重畫的傳 rebake: false。');
       }
       await restore?.({ signal });
       if (signal.aborted) return;
@@ -214,6 +232,19 @@ export function createGfxGuard({
     if (!renders) muteNewLights();
     if (!monitor || preference || forced || tier === 'safe' || !Number.isFinite(now)) {
       resetTiming();
+      return true;
+    }
+    if (settling) {
+      settling = false;
+      settleUntil = now + SETTLE_MS;
+    }
+    // 剛編譯過 shader 的那一幀不代表平常的速度。
+    const compiled = renderer?.info?.programs?.length ?? 0;
+    const compiling = compiled > programs;
+    programs = compiled;
+    if (now < settleUntil || compiling) {
+      if (now < settleUntil) resetTiming();
+      previousTime = now;
       return true;
     }
     const elapsed = now - previousTime;
@@ -248,12 +279,17 @@ export function createGfxGuard({
 
   function disposeSubtree(root, { keep: localKeep = [], liveRoots = [], resources: retired = [] } = {}) {
     untrack(...retired);
+    const injected = pending;
+    pending = new Set();
     const stats = disposeObjectSubtree(root, {
-      resources: retired, renderer,
+      resources: retired, renderer, injected, deferred: pending, onOrphans: warnOrphans,
       keep: [...protectedResources, ...localKeep], liveRoots: [scene, ...extra, ...liveRoots],
       // 場景外的快取可能還要用同一張底圖，關掉就救不回來，所以換區時預設不關。
-      closeImageBitmaps: closeImageBitmaps === true, onError, released,
+      closeImageBitmaps: closeImageBitmaps === true, onError,
     });
+    resetTiming();
+    settling = true;
+    dynres?.reset?.(win?.performance?.now?.() ?? performance.now());
     // 低檔時新區帶來的燈光也要一起靜音。
     if (!renderer?.shadowMap?.enabled) syncShadows();
     return stats;
@@ -274,8 +310,11 @@ export function createGfxGuard({
     if (wasReady) report(pauseLoop);
     ui.hide();
     result = disposeObjectSubtree(scene, {
-      keep: protectedResources, resources: extra, detach: false, closeImageBitmaps: closeImageBitmaps !== false, renderer, onError, released,
+      keep: protectedResources, resources: extra, detach: false, closeImageBitmaps: closeImageBitmaps !== false, renderer, onError,
+      // 自己的 renderer 隨後連同 context 一起銷毀，不必提醒。
+      injected: pending, onOrphans: ownRenderer ? undefined : warnOrphans,
     });
+    pending.clear();
     if (!protectedResources.has(composer) && !extra.has(composer)) report(() => composer?.dispose?.());
     if (ownRenderer) {
       report(() => renderer?.dispose?.());
@@ -344,7 +383,7 @@ export function createGfxGuard({
     track(value, { rebake } = {}) {
       if (state === 'disposed') return value;
       extra.add(value);
-      if (rebake) rebakes.set(value, rebake);
+      if (rebake !== undefined) rebakes.set(value, rebake);
       return value;
     },
     untrack,

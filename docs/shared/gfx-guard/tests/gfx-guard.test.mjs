@@ -421,6 +421,117 @@ test('烤好的 RenderTarget 隨登記重烤，沒有登記的會提醒', async 
   other.destroy();
 });
 
+test('新區還沒畫過就卸載舊區，不誤殺共用的注入貼圖，離場時照樣釋放', () => {
+  const noise = resource({ isTexture: true });
+  const only = resource({ isTexture: true });
+  const compiled = new Map();
+  const wear = (...list) => {
+    const material = resource({ isMaterial: true });
+    return [material, () => compiled.set(material, { uniforms: Object.fromEntries(list.map((value, i) => [`u${i}`, { value }])) })];
+  };
+  const [[one, drawOne], [two, drawTwo], [three, drawThree]] = [wear(noise, only), wear(noise), wear(noise)];
+  const renderer = resource({ properties: compiled });
+  const zones = [one, two, three].map((material) => group({ material }));
+  const scene = group(zones[0]);
+  const gfx = createGfxGuard({ canvas: mockCanvas().canvas, renderer, scene, gl: gpu('NVIDIA') });
+  drawOne();
+  const swap = (from, to) => { Object.assign(to, { parent: scene, isObject3D: true }); scene.children.push(to); gfx.disposeSubtree(from); };
+  swap(zones[0], zones[1]);
+  assert.deepEqual([noise.disposals, only.disposals], [0, 0]);
+  drawTwo();
+  swap(zones[1], zones[2]);
+  assert.equal(only.disposals, 1);
+  drawThree();
+  gfx.destroy();
+  assert.ok(noise.disposals >= 1);
+  assert.equal(only.disposals, 1);
+});
+
+test('換區時放掉又被重新使用的貼圖，離場時會再放一次', () => {
+  const map = resource({ isTexture: true });
+  const old = group({ material: resource({ isMaterial: true, map }) });
+  const scene = group(old);
+  const gfx = createGfxGuard({ canvas: mockCanvas().canvas, scene, gl: gpu('NVIDIA') });
+  gfx.disposeSubtree(old);
+  scene.children.push(group({ material: resource({ isMaterial: true, map }) }));
+  gfx.destroy();
+  assert.equal(map.disposals, 2);
+});
+
+test('自動降檔後玩家再選低檔，才重新編譯拿掉陰影取樣', () => {
+  for (const choice of ['low', 'safe']) {
+    const stone = litMaterial();
+    const changes = [];
+    const gfx = createGfxGuard({
+      canvas: mockCanvas().canvas, renderer: resource({ shadowMap: { enabled: true } }), scene: group({ material: stone }),
+      gl: gpu('NVIDIA'), onTierChange: (e) => changes.push(e.tier),
+    });
+    slowDown(gfx, 5);
+    slowDown(gfx, 5);
+    assert.deepEqual([gfx.tier, stone.version], ['low', 0]);
+    gfx.setPreference(choice);
+    assert.equal(stone.version, 1);
+    gfx.setPreference(choice);
+    assert.equal(stone.version, 1);
+    assert.deepEqual(changes, choice === 'low' ? ['medium', 'low'] : ['medium', 'low', 'safe']);
+    gfx.destroy();
+  }
+});
+
+test('換區與編譯 shader 造成的長幀不算慢，之後持續卡仍會降檔', () => {
+  const make = (renderer) => createGfxGuard({ canvas: mockCanvas().canvas, scene: group(), renderer, gl: gpu('NVIDIA') });
+  const feed = (gfx, count, ms, each) => { for (let i = 0; i < count; i++) { each?.(); gfx.beginFrame(slowDown.now += ms); } };
+  const moving = make();
+  feed(moving, 8, 300);
+  moving.disposeSubtree(group());
+  feed(moving, 6, 300);
+  feed(moving, 200, 16);
+  assert.equal(moving.tier, 'high');
+  const info = { programs: [] };
+  const building = make(resource({ info }));
+  feed(building, 20, 400, () => info.programs.push({}));
+  assert.equal(building.tier, 'high');
+  feed(building, 20, 400);
+  assert.equal(building.tier, 'medium');
+});
+
+test('登記了一張重烤，其他漏掉的仍會提醒；標明每幀重畫的不提醒', async (t) => {
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (...values) => warnings.push(values);
+  t.after(() => { console.warn = original; });
+  const { canvas } = mockCanvas();
+  const targets = ['baked', 'forgotten', 'live'].map((name) => resource({
+    isWebGLRenderTarget: true, texture: resource({ name, isTexture: true, isRenderTargetTexture: true }),
+  }));
+  const scene = group(...targets.map(({ texture }) => ({ material: resource({ isMaterial: true, map: texture }) })));
+  const gfx = createGfxGuard({ canvas, renderer: resource(), scene, gl: gpu('NVIDIA') });
+  gfx.track(targets[0], { rebake() {} });
+  gfx.track(targets[2], { rebake: false });
+  canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  canvas.dispatchEvent(new Event('webglcontextrestored'));
+  await new Promise((resolve) => setTimeout(resolve));
+  assert.equal(gfx.state, 'ready');
+  assert.deepEqual(warnings.map(([, names]) => names), [['forgotten']]);
+  gfx.destroy();
+});
+
+test('只掛在 scene.environment 的環境貼圖：找得到目標就釋放，找不到就提醒', (t) => {
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (...values) => warnings.push(values);
+  t.after(() => { console.warn = original; });
+  const make = (linked) => {
+    const target = resource({ isWebGLRenderTarget: true });
+    target.texture = resource({ isTexture: true, isRenderTargetTexture: true, renderTarget: linked ? target : undefined });
+    const scene = Object.assign(group(), { environment: target.texture });
+    createGfxGuard({ canvas: mockCanvas().canvas, renderer: resource(), scene, gl: gpu('NVIDIA'), ownRenderer: false }).destroy();
+    return target.disposals;
+  };
+  assert.deepEqual([make(true), warnings.length], [1, 0]);
+  assert.deepEqual([make(false), warnings.length], [0, 1]);
+});
+
 test('區域專用資源可以隨換區回收，untrack 只取消登記', () => {
   const map = resource({ isTexture: true });
   const spare = resource({ isMaterial: true, map });

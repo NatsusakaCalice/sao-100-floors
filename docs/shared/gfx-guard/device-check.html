@@ -168,6 +168,7 @@ let zone = await buildZone(20);
 scene.add(zone);
 const gfx = createGfxGuard({ renderer, scene, composer, heavyPasses: [bloom], onTierChange: resize });
 gfx.track(contact, { rebake: bake });
+for (const buffer of buffers) gfx.track(buffer, { rebake: false }); // 每幀重畫
 for (const ink of [contactInk, bloom.ink, output]) gfx.track(ink);
 
 function resize() {

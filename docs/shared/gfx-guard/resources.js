@@ -24,6 +24,8 @@ function collect(roots, { omit = null, renderer = null } = {}) {
     if (!value?.isTexture) return;
     remember(value, 'textures');
     slotted.add(value);
+    // 較新的 Three.js 從平面貼圖就找得到 RenderTarget。立方體的沒有連結，由 onOrphans 提醒。
+    if (value.isRenderTargetTexture && value.renderTarget) target(value.renderTarget);
   }
 
   function compiled(table) {
@@ -181,11 +183,16 @@ const counts = () => ({ geometries: 0, materials: 0, textures: 0, targets: 0, ot
 
 export function disposeObjectSubtree(root, {
   keep = [], liveRoots = [], resources = [], detach = true, closeImageBitmaps = true, renderer = null,
+  // deferred 收下只在編譯後 uniforms 找到的貼圖，injected 是上次收下、這次要再核對的。
+  deferred = null, injected = [], onOrphans,
   onError = (error) => console.warn('[gfx-guard] 清理資源失敗', error),
-  released = new WeakSet(),
 } = {}) {
   const stats = counts();
+  const released = new Set();
+  const orphans = [];
   const retiring = collect([root, ...resources], { renderer });
+  const due = new Set(injected);
+  for (const value of due) if (!retiring.resources.has(value)) retiring.resources.set(value, 'textures');
   const protectedObjects = new Set([...keep, ...retiring.persistent]);
   const retained = collect(protectedObjects, { renderer });
   const remaining = collect(liveRoots, { omit: root, renderer });
@@ -224,7 +231,15 @@ export function disposeObjectSubtree(root, {
   }
   for (const [value, kind] of retiring.resources) {
     if (protectedResources.has(value) || delegated.has(value)) continue;
-    if (kind === 'textures' && value.isRenderTargetTexture) continue;
+    if (kind === 'textures' && value.isRenderTargetTexture) {
+      if (retiring.slotted.has(value)) orphans.push(value);
+      continue;
+    }
+    // 新區還沒畫過，看不出它是否共用這張雜訊圖。先留著，下次換區或離場再核對。
+    if (kind === 'textures' && deferred && !retiring.slotted.has(value) && !due.has(value)) {
+      deferred.add(value);
+      continue;
+    }
     const wasReleased = released.has(value);
     attempt(value, kind, () => value.dispose());
     if (wasReleased || !closeImageBitmaps || !retiring.slotted.has(value)) continue;
@@ -232,5 +247,6 @@ export function disposeObjectSubtree(root, {
       if (!protectedImages.has(image)) attempt(image, 'bitmaps', () => image.close());
     }
   }
+  if (orphans.length) onOrphans?.(orphans);
   return stats;
 }

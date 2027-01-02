@@ -48,7 +48,7 @@ raf = requestAnimationFrame(frame);
 - 先掛上仍會使用的下一區，再呼叫 `gfx.disposeSubtree(oldZone)`。舊區從父節點移除。工具掃描目前場景剩餘的節點，保留它們還在使用的幾何、材質、貼圖與其依賴。場景外保留的下一區可透過 `{ liveRoots: [nextZone] }` 傳入。
 - 共用快取、角色資源及跨場景材質用 `gfx.protect(...values)`、建立時的 `keep`，或 `userData.persistent = true` 標示。快取擁有者負責最後一次釋放。常駐節點要換區時由樓層先移到持續存在的父節點。
 - 未掛在場景樹的專用材質、RenderTarget 和其他可釋放物件用 `gfx.track(value)` 登記，離開整層時釋放。登記期間，它引用的貼圖也受保護。只屬於某一區的資源在換區時傳 `gfx.disposeSubtree(oldZone, { resources: [value] })`，一併取消登記並釋放。所有權交給別處時用 `gfx.untrack(value)`，只取消登記。
-- 材質陣列、shader uniforms、場景背景及環境貼圖會一併查找。用 `onBeforeCompile` 直接塞進 `shader.uniforms` 的貼圖也找得到，前提是材質畫過一次。還沒畫過就要清掉的，放進 `material.userData.uniforms` 或用 `gfx.track()` 登記。單獨呼叫 `disposeObjectSubtree()` 時要傳 `renderer`。RenderTarget 要登記目標物件本身。`composer` 應擁有自己的內部 buffers，個別 pass 依其所有權登記，避免兩邊都清理同一個 pass。
+- 材質陣列、shader uniforms、場景背景及環境貼圖會一併查找。用 `onBeforeCompile` 直接塞進 `shader.uniforms` 的貼圖也找得到，前提是材質畫過一次。這類貼圖多半是模組共用的雜訊圖，換區時新區還沒畫過，看不出有沒有在用，所以先留著，下一次換區或離場再核對釋放。還沒畫過就要清掉的，放進 `material.userData.uniforms` 或用 `gfx.track()` 登記。單獨呼叫 `disposeObjectSubtree()` 時要傳 `renderer`。RenderTarget 要登記目標物件本身，`PMREMGenerator` 烤的環境貼圖也是，只掛 `scene.environment = target.texture` 找不到目標，主控台會提醒。`composer` 應擁有自己的內部 buffers，個別 pass 依其所有權登記，避免兩邊都清理同一個 pass。
 - 場景節點自帶 `dispose()` 時會一併呼叫，例如 `BatchedMesh`、水面與反射面。自訂的 `dispose()` 只應釋放節點自己的資源，工具無法得知它內部動了哪些共用貼圖。燈光例外，陰影貼圖由工具逐一核對持有者。
 - `ImageBitmap` 關掉就救不回來。換區時預設不關，所以和 S52 的休眠貼圖、S03 `shareSources` 可以直接並用，沒人引用的由瀏覽器回收。離開整層時才關閉。底圖要留給下一層用時傳 `closeImageBitmaps: false`，確定換區後不再用時傳 `true`。
 - `gfx.signal` 在離場時中止。載入器不支援 `AbortSignal` 時，回呼要先判斷 `gfx.signal.aborted`，並用 `disposeObjectSubtree(result.scene, { keep })` 處理此時才抵達的模型，避免重新掛到舊場景。
@@ -74,11 +74,11 @@ DPR 上限依技術手冊 §0，手機與平板一律不超過 1.25。工具只�
 - 樓層自行讀取 `light.shadow.map.texture` 時，低檔會是 `null`，工具擋不住，先看 `gfx.config.enableShadows`。
 - 有後處理時，連同 `composer` 傳 `heavyPasses: [bloom, ssao]`。低檔只關這幾個 pass，場景仍畫進 composer，不會重新編譯。只傳 `composer` 會整個旁路，輸出色彩空間改變，Three.js 要重新編譯全部材質一次。輸出用的 pass 不要列進去。
 
-自動檔位在平均低於 22 FPS 持續約 4 秒後降一檔，兩次降檔至少間隔 30 秒。已使用 S25 動態解析度時傳 `dynres`，並在既有解析度函式把基準 DPR 先經 `gfx.pixelRatio()` 再乘上 `dynres.scale`。動態解析度到下限後才算慢。平均低於 4 FPS 時不等它，因為它會把長幀當成載入而略過。單次停頓不會觸發。刻意限幀或處於載入畫面時呼叫 `beginFrame(now, false)` 暫停測速。
+自動檔位在平均低於 22 FPS 持續約 4 秒後降一檔，兩次降檔至少間隔 30 秒。已使用 S25 動態解析度時傳 `dynres`，並在既有解析度函式把基準 DPR 先經 `gfx.pixelRatio()` 再乘上 `dynres.scale`。動態解析度到下限後才算慢。平均低於 4 FPS 時不等它，因為它會把長幀當成載入而略過。單次停頓不會觸發。剛編譯 shader 的那一幀不計入，`disposeSubtree()` 之後重新計時並先等 2 秒。建場景超過 3 秒、刻意限幀或處於載入畫面時，仍要呼叫 `beginFrame(now, false)` 暫停測速。
 
 WebGL 中斷時停止繪圖、顯示提示，復原後接回原場景。等待逾時時可重載或回到觀測塔。重載帶 `?gfx-fallback=safe`，先用安全檔，玩家在設定裡改過畫質就失效。
 
-Three.js 只會重傳還留在記憶體的圖片和數字表。烤進 RenderTarget 的環境貼圖、只畫一次的離屏貼圖會變黑，用 `gfx.track(target, { rebake: () => … })` 一次登記清理和重烤，換區或 `untrack()` 時一起取消。和特定目標無關的用 `gfx.onRestore(({ signal }) => …)`，它回傳取消登記的函式。一個都沒登記卻有 RenderTarget 貼圖時，主控台會提醒。每幀重畫的不用理會。CPU 畫布做的 `CanvasTexture` 會自動重傳。靜態陰影由工具重畫。在原生 WebGL 呼叫 `createGfxGuard({ canvas, gl, restore, pauseLoop, resumeLoop })`，由 `restore({ signal })` 重建 program、buffer、texture 及繪圖狀態。自己的更新迴圈等 `beginFrame(now)` 回傳 `true` 再執行繪圖指令。可釋放的原生資源可包成 `{ dispose() { … } }` 登記。WebGPU 裝置中斷使用自己的 `device.lost` 入口。
+Three.js 只會重傳還留在記憶體的圖片和數字表。烤進 RenderTarget 的環境貼圖、只畫一次的離屏貼圖會變黑，用 `gfx.track(target, { rebake: () => … })` 一次登記清理和重烤，換區或 `untrack()` 時一起取消。和特定目標無關的用 `gfx.onRestore(({ signal }) => …)`，它回傳取消登記的函式。漏掉登記的 RenderTarget 貼圖會在主控台列出名稱。每幀重畫的傳 `rebake: false` 就不再提醒。用了 `onRestore` 或 `restore` 時工具無從核對，不會提醒。CPU 畫布做的 `CanvasTexture` 會自動重傳。靜態陰影由工具重畫。在原生 WebGL 呼叫 `createGfxGuard({ canvas, gl, restore, pauseLoop, resumeLoop })`，由 `restore({ signal })` 重建 program、buffer、texture 及繪圖狀態。自己的更新迴圈等 `beginFrame(now)` 回傳 `true` 再執行繪圖指令。可釋放的原生資源可包成 `{ dispose() { … } }` 登記。WebGPU 裝置中斷使用自己的 `device.lost` 入口。
 
 ## 驗收
 
