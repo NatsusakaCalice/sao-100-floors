@@ -13,6 +13,10 @@ import { createSharedMenu } from './ui.js';
 import { startDynres } from './dynres.js';
 import { createInputController } from './input.js';
 import { mountContent } from './contentBridge.js';
+import { createFloor10BossBar } from './boss-bar.js';
+import { createBossStrikeFx } from '../visuals/boss-strike-fx.js';
+import { createBambooAtmosphere } from '../visuals/bamboo-atmosphere.js';
+import { mountLoreLandmarks } from '../visuals/lore-landmarks.js';
 
 const params = new URLSearchParams(location.search);
 const isPhone = params.get('quality') === 'phone' ||
@@ -79,8 +83,12 @@ const visuals = initFloor10Visuals({
 
 // 4. 世界場景（InstancedMesh + 靜態幾何合併）與燈籠光源池註冊
 const world = buildWorld(scene, visuals.materials, { isPhone, snow: snowOn });
+const bambooAtmosphere = createBambooAtmosphere({ scene, camera, world, isPhone, snow: snowOn });
 visuals.materials?.setLanternAnchors?.(world.lanternAnchors);
 visuals.materials?.setSheenLamps?.(world.lanternAnchors);
+
+// 4b. 劇情導航地標：町北門「入林三則」木牌＋竹海迷宮「竹節刻痕」（獨立模組 js/visuals/lore-landmarks.js）
+const loreLandmarks = mountLoreLandmarks({ THREE, scene, isPhone });
 
 // 5. 主角（hero_kirito_floor001，身高 1.74 m）＋ S21 跟隨鏡頭（距離 5.4 m）
 player = createPlayer(scene, world, {
@@ -251,6 +259,15 @@ content?.handle?.on?.('monsterDefeated', (info) => {
   const pos = m ? { x: m.x, y: 0.9, z: m.z } : { x: player.state.px, y: 0.9, z: player.state.pz };
   visuals.vfx?.shatter?.({ position: pos, count: isPhone ? 28 : 42, exp: info?.xp });
 });
+const bossBar = createFloor10BossBar({ getBoss: () => content?.handle?.boss });
+const bossStrikeFx = createBossStrikeFx({
+  scene,
+  camera,
+  isPhone,
+  getBoss: () => content?.handle?.boss,
+  events: content?.handle,
+});
+
 content?.handle?.on?.('bossShatter', () => {
   visuals.vfx?.shatter?.({ position: { x: 0, y: 1.1, z: -72 }, count: isPhone ? 48 : 90, size: 1.35 });
   hitStopT = Math.max(hitStopT, 0.12);
@@ -333,6 +350,9 @@ function loop(now) {
     paused,
     camera,
   });
+  bossBar.update();
+  bossStrikeFx.update(dt, player.state);
+  bambooAtmosphere.update(dt, paused);
 
   renderer.info.reset();
   lighting.render();

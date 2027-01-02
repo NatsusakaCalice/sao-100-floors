@@ -9,10 +9,44 @@
 import { t, pick, onLocaleChange } from './i18n.js';
 import {
   resolveTHREE, resolveScene, playerPos, dist2, createEmitter, makeHumanoid, makeMarker,
-  tryGetModel, loadFloorModel, normalizeModel, groundSkinned, disposeObject,
+  tryGetModel, loadFloorModel, normalizeModel, groundSkinned, disposeObject, cloneSkinned,
 } from './util.js';
+import { decimateSkinnedToBudget, downscaleObjectMaps } from './char-budget.js';
+import { applySideQuestLook } from './sidequest-looks.js';
 
 export const NPC_INTERACT_RANGE = 3.2; // matches demo pick range
+
+// 共用動態 NPC（Idle / Talk / Walk / Wave）：竹取町主要 NPC 改用 docs/shared/models/npcs 的綁骨模型。
+const ANIMATED_NPC_MODELS = Object.freeze({
+  soichiro: 'npc_swordsman_corin',
+  shin: 'npc_swordsman_corin',
+  genzo: 'npc_blacksmith_marla',
+  ochiyo: 'npc_blacksmith_marla',
+  // 支線核心 NPC：青葉（破門弟子）與小滿（採筍童）同樣改用共用綁骨模型，外觀由 sidequest-looks.js 客製
+  aoba: 'npc_swordsman_corin',
+  xiaoman: 'npc_blacksmith_marla',
+});
+const animatedNpcCache = new Map();
+const animatedNpcTextures = new Map();
+
+async function loadAnimatedNpcTemplate(modelId, isPhone) {
+  const key = modelId + (isPhone ? ':phone' : ':desktop');
+  if (!animatedNpcCache.has(key)) {
+    animatedNpcCache.set(key, (async () => {
+      const { getSmartGltfLoader } = await import('../../../../shared/models/rig-loader.js');
+      const url = new URL('../../../../shared/models/npcs/' + modelId + '.glb', import.meta.url).href;
+      const gltf = await new Promise((resolve, reject) => getSmartGltfLoader().load(url, resolve, undefined, reject));
+      if (!gltf?.scene) throw new Error('empty animated NPC gltf: ' + modelId);
+      const targetTris = isPhone ? 1100 : 2600;
+      const tris = decimateSkinnedToBudget(gltf.scene, targetTris);
+      downscaleObjectMaps(gltf.scene, isPhone ? 256 : 512);
+      gltf.scene.userData.f010Tris = tris;
+      return gltf;
+    })());
+    animatedNpcCache.get(key).catch((err) => { animatedNpcCache.delete(key); console.error('[floor10 npc] animated template failed', modelId, err); });
+  }
+  return animatedNpcCache.get(key);
+}
 
 export const NPC_DEFS = Object.freeze([
   {
@@ -86,6 +120,7 @@ export function createNpcSystem(ctx = {}, deps = {}) {
   const scene = resolveScene(ctx);
   const events = createEmitter();
   let quests = deps.quests || null;
+  let talkingNpcId = null;
   const root = THREE && scene ? new THREE.Group() : null;
   if (root) { root.name = 'floor10-content-npcs'; scene.add(root); }
 
@@ -121,8 +156,58 @@ export function createNpcSystem(ctx = {}, deps = {}) {
     root.add(g);
     n.object = g;
     // Optional model upgrade (non-blocking).
+    const animatedId = ANIMATED_NPC_MODELS[def.id];
     const wantShared = def.model?.shared;
-    if (wantShared || def.model?.local) {
+    if (animatedId) {
+      const phone = !!(ctx.isPhone || ctx.quality === 'phone');
+      npcLoads.push(loadAnimatedNpcTemplate(animatedId, phone)
+        .then((gltf) => {
+          if (!gltf || !n.object) return;
+          const model = cloneSkinned(THREE, gltf.scene);
+          normalizeModel(THREE, model, def.model?.height || 1.7);
+          groundSkinned(THREE, model);
+          model.name = 'npc-' + def.id + '-model';
+          model.userData.animatedNpc = animatedId;
+          model.traverse((o) => {
+            if (!o.isMesh) return;
+            o.castShadow = !phone;
+            o.receiveShadow = true;
+            o.frustumCulled = false;
+            const mats = Array.isArray(o.material) ? o.material : [o.material];
+            for (const m of mats) {
+              if (!m) continue;
+              for (const slot of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap']) {
+                const tx = m[slot];
+                if (!tx) continue;
+                const tk = animatedId + '|' + (m.name || '') + '|' + slot;
+                const hit = animatedNpcTextures.get(tk);
+                if (hit) { if (tx !== hit) m[slot] = hit; }
+                else animatedNpcTextures.set(tk, tx);
+              }
+            }
+          });
+          n.model = model;
+          n.animated = true;
+          n.object.add(model);
+          bindNpcAnimations(n, model, gltf.animations || []);
+          if (def.id === 'aoba' || def.id === 'xiaoman') {
+            applySideQuestLook(THREE, model, def.id);
+            if (def.id === 'xiaoman') {
+              // 孩童比例改變骨架後重新正規化身高並貼地。
+              // normalizeModel 以世界座標包圍盒置中；模型此時已掛在 NPC 群組下，
+              // 先暫時卸下再正規化，避免把世界座標誤寫進區域座標而把小滿移出原位。
+              const parent = model.parent;
+              if (parent) parent.remove(model);
+              model.position.set(0, 0, 0);
+              model.scale.setScalar(1);
+              normalizeModel(THREE, model, def.model?.height || 1.25);
+              if (parent) parent.add(model);
+            }
+            groundSkinned(THREE, model);
+          }
+        })
+        .catch((err) => { console.error('[floor10 npc] animated model load failed', def.id, err); }));
+    } else if (wantShared || def.model?.local) {
       npcLoads.push(Promise.resolve()
         .then(async () => (wantShared ? await tryGetModel(ctx, wantShared) : null)
           || (def.model?.local ? await tryGetModel(ctx, def.model.local) : null)
@@ -145,6 +230,95 @@ export function createNpcSystem(ctx = {}, deps = {}) {
         })
         .catch((err) => { console.error('[floor10 npc] model load failed', def.id, err); }));
     }
+  }
+
+  function bindNpcAnimations(n, model, clips) {
+    if (!clips.length || !THREE.AnimationMixer) return;
+    const mixer = new THREE.AnimationMixer(model);
+    const actions = {};
+    for (const clip of clips) {
+      const key = String(clip.name || '').trim().toLowerCase();
+      if (!key) continue;
+      const act = mixer.clipAction(clip);
+      if (key === 'wave') {
+        act.setLoop(THREE.LoopOnce, 1);
+        act.clampWhenFinished = true;
+      }
+      actions[key] = act;
+    }
+    n.mixer = mixer;
+    n.actions = actions;
+    n.activeAnim = null;
+    n.waveCooldown = 0;
+    n.wavePlayed = false;
+    n.waveElapsed = 0;
+    n.waveDuration = actions.wave ? Math.max(0.8, actions.wave.getClip().duration || 1.6) : 1.6;
+    mixer.addEventListener('finished', (ev) => {
+      if (actions.wave && ev.action === actions.wave && n.activeAnim === 'wave') {
+        n.wavePlayed = true;
+        n.waveCooldown = 14.0;
+        transitionNpcAnim(n, 'idle', 0.3);
+      }
+    });
+    n.object.userData.npcAnimations = Object.keys(actions);
+    if (actions.idle) {
+      actions.idle.play();
+      mixer.update(0.01);
+      n.activeAnim = 'idle';
+      n.object.userData.npcActiveAnim = 'idle';
+    }
+    groundSkinned(THREE, model);
+  }
+
+  function transitionNpcAnim(n, name, fade = 0.25) {
+    if (!n.mixer || !n.actions) return;
+    const next = n.actions[name] || n.actions.idle;
+    if (!next) return;
+    const key = n.actions[name] ? name : 'idle';
+    if (n.activeAnim === key && next.isRunning()) return;
+    const prev = n.activeAnim ? n.actions[n.activeAnim] : null;
+    next.reset();
+    next.enabled = true;
+    next.setEffectiveWeight(1);
+    next.play();
+    if (prev && prev !== next) next.crossFadeFrom(prev, fade, false);
+    if (key === 'wave') n.waveElapsed = 0;
+    n.activeAnim = key;
+    if (n.object) n.object.userData.npcActiveAnim = key;
+    n.animLog = n.animLog || [];
+    if (n.animLog[n.animLog.length - 1] !== key) n.animLog.push(key);
+  }
+
+  function dialogueIsOpen() {
+    const doc = ctx.document || (typeof document !== 'undefined' ? document : null);
+    const box = doc?.getElementById?.('f10Dlg');
+    return !!(box && box.classList.contains('talking'));
+  }
+
+  function updateNpcAnimation(n, dt, d) {
+    if (!n.mixer || !n.actions) return;
+    if (n.waveCooldown > 0) n.waveCooldown = Math.max(0, n.waveCooldown - dt);
+    if (d > 8.5) n.wavePlayed = false;
+    const talking = dialogueIsOpen() && talkingNpcId === n.id;
+    if (talking) {
+      n.wavePlayed = true;
+      n.waveCooldown = Math.max(n.waveCooldown || 0, 6.0);
+      transitionNpcAnim(n, 'talk', 0.24);
+    } else if (n.moving) {
+      transitionNpcAnim(n, 'walk', 0.24);
+    } else if (n.activeAnim === 'wave') {
+      n.waveElapsed = (n.waveElapsed || 0) + dt;
+      if (n.waveElapsed >= (n.waveDuration || 1.6)) {
+        n.wavePlayed = true;
+        n.waveCooldown = 14.0;
+        transitionNpcAnim(n, 'idle', 0.3);
+      }
+    } else if (d < 5.6 && !n.wavePlayed && (n.waveCooldown || 0) <= 0 && n.actions.wave) {
+      transitionNpcAnim(n, 'wave', 0.26);
+    } else {
+      transitionNpcAnim(n, 'idle', 0.28);
+    }
+    n.mixer.update(dt);
   }
   const npcsReady = Promise.allSettled(npcLoads);
 
@@ -348,7 +522,11 @@ export function createNpcSystem(ctx = {}, deps = {}) {
         const phone = !!(ctx.isPhone || ctx.quality === 'phone');
         const hideFar = phone ? distCam > 16 : distCam > 46;
         n.object.visible = n.visible && !hideFar;
-        if (n.model) {
+        if (n.model && n.animated) {
+          n.model.visible = true;
+          const fallback = n.object.getObjectByName('npc-' + n.id + '-fallback');
+          if (fallback) fallback.visible = false;
+        } else if (n.model) {
           const close = distCam <= (phone ? 14 : 16);
           n.model.visible = close;
           const fallback = n.object.getObjectByName('npc-' + n.id + '-fallback');
@@ -372,6 +550,7 @@ export function createNpcSystem(ctx = {}, deps = {}) {
     const n = npcs.get(getNpcDef(id)?.id);
     if (!n || !n.visible) return null;
     n.talked++;
+    talkingNpcId = n.id;
     quests?.onTalk?.(n.id);
     const dlg = buildDialogue(n.id);
     events.emit('dialogue', dlg);
@@ -423,8 +602,15 @@ export function createNpcSystem(ctx = {}, deps = {}) {
         const diff = Math.atan2(Math.sin(want - cur), Math.cos(want - cur));
         n.object.rotation.y = cur + diff * Math.min(1, dt * 4);
       }
-      // breathing idle
-      if (n.object.children[0]) n.object.children[0].scale.y = 1 + Math.sin(markerT * 1.6 + n.position.z) * 0.012;
+      // breathing idle (procedural fallback only; animated NPCs use their skeletal Idle clip)
+      if (!n.animated && n.object.children[0]) n.object.children[0].scale.y = 1 + Math.sin(markerT * 1.6 + n.position.z) * 0.012;
+      if (n.mixer) {
+        if (!dialogueIsOpen()) talkingNpcId = talkingNpcId === n.id ? null : talkingNpcId;
+        const prev = n.lastPos;
+        n.moving = !!(prev && Math.hypot(n.position.x - prev.x, n.position.z - prev.z) > 0.002);
+        n.lastPos = { x: n.position.x, z: n.position.z };
+        updateNpcAnimation(n, dt, d);
+      }
     }
   }
 
@@ -451,6 +637,9 @@ export function createNpcSystem(ctx = {}, deps = {}) {
     ready: npcsReady,
     update,
     snapshot() { return [...npcs.values()].map(n => ({ id: n.id, x: +n.position.x.toFixed(2), z: +n.position.z.toFixed(2), visible: n.visible })); },
+    animationSnapshot() {
+      return [...npcs.values()].map(n => ({ id: n.id, animated: !!n.animated, model: n.model?.userData?.animatedNpc || null, active: n.activeAnim || null, log: n.animLog ? [...n.animLog] : [], waveCooldown: +(n.waveCooldown || 0).toFixed(2), modelY: n.model ? +n.model.position.y.toFixed(3) : null }));
+    },
     dispose() {
       offLocale();
       events.clear();

@@ -531,8 +531,8 @@ export function applyRimLight(THREE, material, { color = 0xbfe4ff, strength = 0.
  */
 export function createHeroLightRig(THREE, opts = {}) {
   const {
-    hero = null, scene = null, fillIntensity = 1.18, rimIntensity = 1.72, hemiIntensity = 0.36,
-    fillColor = 0xffe2b8, rimColor = 0xbfe4ff, fresnel = true, rimStrength = 0.46,
+    hero = null, scene = null, fillIntensity = 0.72, rimIntensity = 0.95, hemiIntensity = 0.22,
+    fillColor = 0xffe2b8, rimColor = 0xbfe4ff, fresnel = true, rimStrength = 0.16,
     liftMaterials = true,
   } = opts;
   const group = new THREE.Group();
@@ -556,7 +556,7 @@ export function createHeroLightRig(THREE, opts = {}) {
     group.add(lights.rim, lights.rim.target);
   }
   if (THREE.PointLight) {
-    lights.bounce = new THREE.PointLight(0xffd9a8, 2.2, 5.5, 1.6);
+    lights.bounce = new THREE.PointLight(0xffd9a8, 0.9, 5.5, 1.6);
     lights.bounce.name = 'f10-hero-bounce';
     lights.bounce.position.set(0.6, 1.6, 1.4);
     group.add(lights.bounce);
@@ -575,8 +575,13 @@ export function createHeroLightRig(THREE, opts = {}) {
       for (const m of mats) {
         if (fresnel && applyRimLight(THREE, m, { color: rimColor, strength: rimStrength })) n++;
         if (liftMaterials) {
-          if ('envMapIntensity' in m) m.envMapIntensity = Math.max(m.envMapIntensity ?? 1, 1.18);
-          if (m.emissive && m.emissive.getHex?.() === 0) { m.emissive.setHex(0x243e5c); m.emissiveIntensity = Math.max(m.emissiveIntensity ?? 1, 0.16); }
+          // 修正桐人整身偏藍發亮：原本 emissiveIntensity 取 max(原值 1, 0.16) = 1，整片 0x243e5c 自發光把黑藍風衣洗成藍白。
+          // 改為只保留極淡的冷色底光，並壓低環境反射，讓風衣回到自然的深黑藍賽璐璐層次（對齊第 27 層）。
+          if ('envMapIntensity' in m) m.envMapIntensity = Math.min(m.envMapIntensity ?? 1, 0.85);
+          if (m.emissive) {
+            const hex = m.emissive.getHex?.();
+            if (hex === 0 || hex === 0x243e5c || hex === 0x2b5588) { m.emissive.setHex(0x14243a); m.emissiveIntensity = 0.06; }
+          }
         }
       }
     });

@@ -39,8 +39,8 @@ export function createInputController({ canvas, onLook, onAction, onMoveStart } 
     else if (e.code === 'KeyQ') trigger('burst');
     else if (e.code === 'KeyK') trigger('feint');
     else if (e.code === 'KeyG') trigger('parry');
-    else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'Space') {
-      if (e.code === 'Space') e.preventDefault();
+    else if (e.code === 'Space') {
+      e.preventDefault();
       trigger('dodge');
     } else if (e.code === 'Tab') {
       e.preventDefault();
@@ -110,7 +110,8 @@ export function createInputController({ canvas, onLook, onAction, onMoveStart } 
     const mx = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0) + joy.x;
     const mz = (keys.KeyS || keys.ArrowDown ? 1 : 0) - (keys.KeyW || keys.ArrowUp ? 1 : 0) + joy.y;
     const len = Math.hypot(mx, mz);
-    return len > 1 ? { x: mx / len, z: mz / len, mag: 1 } : { x: mx, z: mz, mag: len };
+    const sprint = !!(keys.ShiftLeft || keys.ShiftRight);
+    return len > 1 ? { x: mx / len, z: mz / len, mag: 1, sprint } : { x: mx, z: mz, mag: len, sprint };
   }
 
   function consumeFrameInput() {

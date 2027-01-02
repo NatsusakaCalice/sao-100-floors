@@ -224,19 +224,25 @@ function leafCardTexture(snow) {
   const colors = snow
     ? ['#7f9d86', '#6b8c74', '#9bb5a4', '#d7e4dc']
     : ['#2f6a30', '#3f7a38', '#4f8d42', '#245828', '#6aa354'];
-  for (let i = 0; i < 78; i++) {
-    const x = 10 + (i * 29) % 236;
-    const y = 8 + (i * 47) % 236;
-    g.save();
-    g.translate(x, y);
-    g.rotate((i * 0.53) % Math.PI);
-    g.fillStyle = colors[i % colors.length];
-    g.beginPath();
-    g.moveTo(0, -16 - (i % 6));
-    g.quadraticCurveTo(5 + (i % 3), 0, 0, 18 + (i % 5));
-    g.quadraticCurveTo(-5 - (i % 3), 0, 0, -16 - (i % 6));
-    g.fill();
-    g.restore();
+  // 沿用相同尺寸的葉卡貼圖，減少單張卡面內的葉片交疊，讓光線能穿過樹冠。
+  for (let i = 0; i < 250; i++) {
+    const cx = (i * 97.3) % 256;
+    const cy = (i * 41.7 + (i % 7) * 13) % 256;
+    const ang = (i * 2.39996) % (Math.PI * 2);
+    const len = 26 + (i % 5) * 4;
+    const wid = 4.2 + (i % 3) * 0.9;
+    for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+      g.save();
+      g.translate(cx + ox, cy + oy);
+      g.rotate(ang);
+      g.fillStyle = colors[i % colors.length];
+      g.beginPath();
+      g.moveTo(0, len * 0.5);
+      g.quadraticCurveTo(wid, 0, 0, -len * 0.5);
+      g.quadraticCurveTo(-wid, 0, 0, len * 0.5);
+      g.fill();
+      g.restore();
+    }
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -444,22 +450,30 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
   root.add(lanternBodies, lanternCores);
 
   // 5. 竹林 InstancedMesh（竹幹＋竹葉冠層，精控面數）
+  // 京都嵐山式竹林：不再以 3–7 株為一叢，改用帶抖動的交錯網格平均鋪滿各竹林區，
+  // 演武場外圍另以多圈連續環帶補滿道場後方與兩側，避免一撮一撮與禿塊。
+  // 株高、粗細、朝向、傾斜（約 2°–6°）與色調逐株變化。竹幹一律三稜柱（每株 6 面）以換取更多株數。
   const rand = seededRandom(10010);
-  const bambooCount = isPhone ? 64 : 320;
-  const culmGeo = new THREE.CylinderGeometry(0.11, 0.14, 11.5, isPhone ? 4 : 5, 1, true);
-  culmGeo.translate(0, 5.75, 0);
-  const culmMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: bambooCulmTexture(), roughness: 0.62 });
-  const culmInst = new THREE.InstancedMesh(culmGeo, culmMat, bambooCount);
-  culmInst.name = 'bamboo-culms';
-  culmInst.castShadow = !isPhone;
-  culmInst.receiveShadow = true;
+  // 竹幹改為兩片交叉直立面（每株 4 面，原本三稜柱 6 面），省下的面數用來補中層竹葉與可見區竹幹。
+  const culmWidth = 0.27;
+  const culmQuadA = new THREE.PlaneGeometry(culmWidth, 11.5);
+  culmQuadA.translate(0, 5.75, 0);
+  const culmQuadB = culmQuadA.clone();
+  culmQuadB.rotateY(Math.PI / 2);
+  const culmGeo = mergeGeometries([culmQuadA, culmQuadB], false);
+  culmQuadA.dispose();
+  culmQuadB.dispose();
+  const culmMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: bambooCulmTexture(), roughness: 0.62, side: THREE.DoubleSide });
 
-  const leafPlaneA = new THREE.PlaneGeometry(3.4, 2.0);
-  const leafPlaneB = new THREE.PlaneGeometry(3.4, 2.0);
-  leafPlaneB.rotateY(Math.PI * 0.5);
-  const leafGeo = mergeGeometries([leafPlaneA, leafPlaneB], false);
-  leafPlaneA.dispose();
-  leafPlaneB.dispose();
+  // 竹葉叢：一片高大的交叉葉卡，從低層（約 2 m）一路覆蓋到上層樹冠（約 9–10 m），
+  // 交叉面讓任何視角都看得到葉面；每株 4 面，因此幾乎每株都能帶葉叢。
+  const leafTallA = new THREE.PlaneGeometry(3.9, 6.4);
+  let leafGeo;
+  const leafTallB = new THREE.PlaneGeometry(3.9, 6.4);
+  leafTallB.rotateY(Math.PI / 2);
+  leafGeo = mergeGeometries([leafTallA, leafTallB], false);
+  leafTallA.dispose();
+  leafTallB.dispose();
   const leafMat = new THREE.MeshStandardMaterial({
     color: snow ? 0xd7e6dc : 0xffffff,
     map: leafCardTexture(snow),
@@ -469,47 +483,155 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
     transparent: false,
     depthWrite: true,
   });
-  const leafCount = isPhone ? 40 : 180;
-  const leafInst = new THREE.InstancedMesh(leafGeo, leafMat, leafCount);
+
+  // NPC 站位，周圍留空避免竹子擋住人物
+  const NPC_SPOTS = [[18, 36], [-15, 35], [-24, 31], [7, 31], [34, -30], [1.5, 24], [-32, 12], [-20, -4]];
+  const stalkOk = (x, z) => {
+    if (z > (isPhone ? 46.5 : 54.6)) return false;
+    if (isPhone && z > 29 && Math.abs(x) > 35.2) return false;  // 手機橫向視野外的兩側後緣
+                                 // 竹取町鏡頭後方（驗收與前進視角看不到），省下的面數移到可見竹林
+    if (Math.abs(x) < 6.2 && z > -52) return false;            // 中央主幹道、鳥居參道與城鎮廣場
+    if (Math.hypot(x, z + 72) < 22.2) return false;             // 演武場圓庭（可走半徑 21 m，外緣留一圈）
+    if (z > -57 && z < -50 && Math.abs(x) < 9) return false;    // 演武場入口
+    for (const [nx, nz] of NPC_SPOTS) if (Math.hypot(x - nx, z - nz) < 2.0) return false;
+    return collide(x, z);
+  };
+
+  const stalks = [];
+  const leaves = [];
+  const leafEvery = isPhone ? 2 : 3;
+  let stalkIndex = 0;
+  const placed = [];
+  const minSep = isPhone ? 3.0 : 2.05;
+  const addStalk = (x, z, sep = minSep) => {
+    // 「入林三則」木牌（5.1, 25.6）周圍留空，將靠近木牌的竹株移到東側。
+    if (x >= 3.0 && x < 7.7 && z > 23.7 && z < 30.0) x = 7.7;
+    if (!stalkOk(x, z)) return false;
+    for (let i = 0; i < placed.length; i++) {
+      const dx = placed[i][0] - x, dz = placed[i][1] - z;
+      if (dx * dx + dz * dz < sep * sep) return false;
+    }
+    placed.push([x, z]);
+    const roll = rand();
+    const backdrop = z < -89 && Math.hypot(x, z + 72) > 22.2;
+    let hScale = roll < 0.18 ? 0.42 + rand() * 0.2 : roll < 0.5 ? 0.68 + rand() * 0.22 : 0.95 + rand() * 0.42;
+    if (backdrop) hScale = 1.08 + rand() * 0.28;
+    const thick = (0.95 + rand() * 0.6) * (isPhone ? 1.5 : 1.22);
+    const lean = (1 + rand() * 2.5) * Math.PI / 180;
+    const leanDir = rand() * Math.PI * 2;
+    stalks.push({
+      x, z, hScale, thick,
+      yaw: rand() * Math.PI * 2,
+      tiltX: Math.sin(leanDir) * lean,
+      tiltZ: -Math.cos(leanDir) * lean,
+      tone: rand(),
+    });
+    if (backdrop || hScale > 0.5 || stalkIndex % leafEvery !== 1) {
+      // 葉叢中心約 5.6 m，交叉葉卡向下延伸到約 2 m、向上到約 9–10 m
+      const baseY = 6.35 + rand() * 0.5;
+      leaves.push({ x, z, y: baseY, vy: Math.max(0.7, Math.min(1.12, hScale)), yaw: rand() * Math.PI, s: (0.9 + rand() * 0.3) * (isPhone ? 1.2 : 1) });
+    }
+    stalkIndex++;
+    return true;
+  };
+
+  // 演武場外圍：連續等距的同心環，與其他區域使用相同的寬鬆竹幹間距。
+  const ringStep = isPhone ? 4.72 : 3.16;
+  let ringIndex = 0;
+  for (let r = 22.55; r <= 68; r += ringStep * 0.866, ringIndex++) {
+    const n = Math.max(12, Math.round((Math.PI * 2 * r) / ringStep));
+    for (let i = 0; i < n; i++) {
+      const a = (i + (ringIndex % 2) * 0.5) / n * Math.PI * 2;
+      const x = Math.cos(a) * r + (rand() - 0.5) * ringStep * 0.20;
+      const z = -72 + Math.sin(a) * r + (rand() - 0.5) * ringStep * 0.20;
+      if (z < -52) addStalk(x, z);
+    }
+  }
+
+  // 竹取町、鳥居參道與竹海迷宮：統一交錯網格加小幅抖動，平均連續分布。
+  const spacing = isPhone ? 5.10 : 3.46;
+  const jitter = spacing * 0.12;
+  let row = 0;
+  for (let z = -51.8; z <= 57.4; z += spacing * 0.866) {
+    const xOff = (row % 2) * spacing * 0.5;
+    for (let x = -45.5 + xOff; x <= 45.5; x += spacing) {
+      const xj = x + (rand() - 0.5) * 2 * jitter;
+      const zj = z + (rand() - 0.5) * 2 * jitter;
+      if (zj >= -52) addStalk(xj, zj);
+    }
+    row++;
+  }
+
+  const culmInst = new THREE.InstancedMesh(culmGeo, culmMat, Math.max(1, stalks.length));
+  culmInst.name = 'bamboo-culms';
+  culmInst.castShadow = !isPhone;
+  culmInst.receiveShadow = true;
+  const leafInst = new THREE.InstancedMesh(leafGeo, leafMat, Math.max(1, leaves.length));
   leafInst.name = 'bamboo-canopy';
 
   const colorTmp = new THREE.Color();
-  let placed = 0;
-  let attempts = 0;
-  while (placed < bambooCount && attempts < bambooCount * 10) {
-    attempts++;
-    const x = (rand() - 0.5) * 84;
-    const z = -90 + rand() * 144;
-    // 避開中央主幹道、建築與演武場圓庭
-    if (Math.abs(x) < 5.6 && z > -52) continue;
-    if (Math.hypot(x, z + 72) < 23.5) continue;
-    if (!collide(x, z)) continue;
-    const hScale = 0.75 + rand() * 0.65;
-    const leanX = (rand() - 0.5) * 0.09;
-    const leanZ = (rand() - 0.5) * 0.09;
-    dummy.position.set(x, 0, z);
-    dummy.rotation.set(leanX, rand() * Math.PI * 2, leanZ);
-    dummy.scale.set(0.85 + rand() * 0.4, hScale, 0.85 + rand() * 0.4);
+  const tones = [new THREE.Color(0x9ccf62), new THREE.Color(0x5f8f3c), new THREE.Color(0xa8a24a)]; // 新綠、深竹綠、暖橄欖
+  stalks.forEach((st, i) => {
+    dummy.position.set(st.x, 0, st.z);
+    dummy.rotation.set(st.tiltX, st.yaw, st.tiltZ, 'YXZ');
+    dummy.scale.set(st.thick, st.hScale, st.thick);
     dummy.updateMatrix();
-    culmInst.setMatrixAt(placed, dummy.matrix);
-    colorTmp.setHSL(0.29 + (rand() - 0.5) * 0.04, 0.34, 0.28 + rand() * 0.14);
-    culmInst.setColorAt(placed, colorTmp);
-
-    if (placed < leafCount) {
-      dummy.position.set(x, 7.2 * hScale + 1.5, z);
-      dummy.rotation.set(0, rand() * Math.PI, 0);
-      const ls = 0.8 + rand() * 0.6;
-      dummy.scale.set(ls, ls, ls);
-      dummy.updateMatrix();
-      leafInst.setMatrixAt(placed, dummy.matrix);
-    }
-    placed++;
-  }
-  culmInst.count = placed;
+    culmInst.setMatrixAt(i, dummy.matrix);
+    const t = st.tone;
+    if (t < 0.4) colorTmp.copy(tones[0]).lerp(tones[1], t / 0.4);
+    else if (t < 0.8) colorTmp.copy(tones[1]);
+    else colorTmp.copy(tones[1]).lerp(tones[2], (t - 0.8) / 0.2);
+    colorTmp.offsetHSL(0, 0, (rand() - 0.5) * 0.08);
+    culmInst.setColorAt(i, colorTmp);
+  });
+  leaves.forEach((lf, i) => {
+    dummy.position.set(lf.x, lf.y, lf.z);
+    dummy.rotation.set(0, lf.yaw, 0);
+    dummy.scale.set(lf.s, lf.s * lf.vy, lf.s);
+    dummy.updateMatrix();
+    leafInst.setMatrixAt(i, dummy.matrix);
+  });
+  culmInst.count = stalks.length;
+  leafInst.count = leaves.length;
   culmInst.instanceMatrix.needsUpdate = true;
   if (culmInst.instanceColor) culmInst.instanceColor.needsUpdate = true;
-  leafInst.count = Math.min(placed, leafCount);
   leafInst.instanceMatrix.needsUpdate = true;
+  // 町北門「入林三則」木牌前的視線淨空：鄰近竹株的中層葉卡會垂到木牌前方擋住文字，
+  // 只把這些葉卡沿 Y 軸縮小並上移，使葉卡底緣高於木牌頂（約 2.9 m），竹幹與遠處竹冠不變。
+  {
+    const SIGN_CLEAR = { minX: 3.4, maxX: 6.8, minZ: 24.9, maxZ: 29.6, bottomY: 3.25 };
+    const leafBox = new THREE.Box3().setFromBufferAttribute(leafGeo.attributes.position);
+    const mtx = new THREE.Matrix4();
+    const box = new THREE.Box3();
+    const zone = new THREE.Box3(
+      new THREE.Vector3(SIGN_CLEAR.minX, 0.6, SIGN_CLEAR.minZ),
+      new THREE.Vector3(SIGN_CLEAR.maxX, 3.05, SIGN_CLEAR.maxZ),
+    );
+    let lifted = 0;
+    for (let i = 0; i < leaves.length; i++) {
+      leafInst.getMatrixAt(i, mtx);
+      box.copy(leafBox).applyMatrix4(mtx);
+      if (!box.intersectsBox(zone) || box.min.y >= SIGN_CLEAR.bottomY) continue;
+      const lf = leaves[i];
+      const localBottom = leafBox.min.y; // negative, geometry-space
+      const top = lf.y + leafBox.max.y * lf.s * lf.vy;
+      const span = top - SIGN_CLEAR.bottomY;
+      const fullSpan = leafBox.max.y - localBottom;
+      if (span <= 0.5 || fullSpan <= 0) continue;
+      const sy = span / fullSpan;
+      const y = SIGN_CLEAR.bottomY - localBottom * sy;
+      dummy.position.set(lf.x, y, lf.z);
+      dummy.rotation.set(0, lf.yaw, 0);
+      dummy.scale.set(lf.s, sy, lf.s);
+      dummy.updateMatrix();
+      leafInst.setMatrixAt(i, dummy.matrix);
+      lifted++;
+    }
+    leafInst.userData.signClearLifted = lifted;
+    leafInst.instanceMatrix.needsUpdate = true;
+  }
+  culmInst.computeBoundingSphere();
+  leafInst.computeBoundingSphere();
   root.add(culmInst, leafInst);
 
   // 6. 遠景竹山環幕（低面數剪影）
