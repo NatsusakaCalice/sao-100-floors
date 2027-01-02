@@ -74,7 +74,7 @@ export function createJourney({ trek, clash, gauge, host }) {
     },
     thrown({ e }) {
       rail.thrown(e, true);
-      trek.avatar.playAction(e.side > 0 ? 'Slash2' : 'Slash1', { duration: 0.4, fadeIn: 0.04 });
+      trek.avatar.playAction(e.side > 0 ? 'Slash2' : 'Slash1', { loop: false, duration: 0.4, fadeIn: 0.04 });
       clash.ring('parry', { pitch: 0.8 });
       feel.emit('hit');
       flash('good');
@@ -89,7 +89,7 @@ export function createJourney({ trek, clash, gauge, host }) {
     },
     swat({ e }) {
       rail.nailed(e, 'swat');
-      trek.avatar.playAction('ParryDeflect', { duration: 0.36, fadeIn: 0.02 });
+      trek.avatar.playAction('ParryDeflect', { loop: false, duration: 0.36, fadeIn: 0.02 });
       clash.ring('parry', { pitch: 1.2 });
       feel.emit('heavy');
       gauge.word('parry');
@@ -104,7 +104,7 @@ export function createJourney({ trek, clash, gauge, host }) {
     },
     stuck({ e, dmg }) {
       rail.nailed(e, 'stuck');
-      trek.avatar.playAction('HitStagger', { duration: 0.46, fadeIn: 0.03 });
+      trek.avatar.playAction('HitStagger', { loop: false, duration: 0.46, fadeIn: 0.03 });
       duel.jolt(dmg);
       knock = 0.7;
       flash('bad');
@@ -117,7 +117,7 @@ export function createJourney({ trek, clash, gauge, host }) {
       mode = 'leap';
       t = 0;
       from = { ...trek.at };
-      trek.avatar.playAction('DodgeForward', { duration: 0.8, fadeIn: 0.05 });
+      trek.avatar.playAction('DodgeForward', { loop: false, duration: 0.8, fadeIn: 0.05 });
       clash.ring('dodge', { pitch: 0.8 });
       root.classList.add('gone');
     },

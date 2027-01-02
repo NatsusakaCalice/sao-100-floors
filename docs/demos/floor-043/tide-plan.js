@@ -1,5 +1,6 @@
 // 《凝霜踏潮》的路線和數值：水門濕階、游泳、踏冰、三座航標浮樁、塞壬提斯，以及淺藍花海的囚羽雛怪和判罪鴉羽。
 // 不碰畫面，Node 可以直接測。
+import { porch } from './pass-plan.js';
 import { R, gate, span, step, tower } from './layout.js';
 import { local, worldPoint } from './realm-plan.js';
 
@@ -25,7 +26,8 @@ export function offing(x, r) {
 }
 export function inSea(p) {
   const [x, r] = local(1, p);
-  if (r < gate || hypot(x, r) > R - 4) return false;
+  // 花門的門廊架在水邊，不算海面。
+  if (r < gate || hypot(x, r) > R - 4 || porch(p) >= 0) return false;
   return offing(x, r).side > 0;
 }
 // 孤塔的塔身和前庭。塔門還關著，外圍先不讓人靠上去。

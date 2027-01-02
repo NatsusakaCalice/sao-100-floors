@@ -192,7 +192,8 @@ export function createClash({ scene, camera, sun, trek, admit, rules, gauge, hos
     if (wide) for (const s of [-1, 0, 1]) brush({ x: print.x + cos(duel.hero.facing) * s * 0.75, z: print.z - sin(duel.hero.facing) * s * 0.75, kind: 'step', radius: 0.95 });
     else brush({ ...print, kind: 'step', radius: 0.42 });
   }
-  const act = (name, o) => avatar.playAction(name, { fadeIn: 0.05, ...o });
+  // 動作庫裡麻痺、跪倒這幾個預設是循環的。有寫多久的一律只播一次，播完才會回到走路。
+  const act = (name, o) => avatar.playAction(name, { fadeIn: 0.05, loop: false, ...o });
   const foe = (id) => duel.foes.find((q) => q.id === id),
     // 出手的地方。荊棘和枯木沒有身體，就用腳邊的一點。
     source = (id) => foes.heart(id) ?? here().add({ x: 0, y: -0.6, z: 0.4 }),
@@ -1101,6 +1102,10 @@ export function createClash({ scene, camera, sun, trek, admit, rules, gauge, hos
       return crownCues;
     },
     // 鎖定的目標，鏡頭跟著它。
+    // 正在出招、挨打或舉著劍，姿勢不歸走路管。
+    get occupied() {
+      return !!duel.hero.act || !!duel.hero.guard || !!duel.hero.dead;
+    },
     get focus() {
       // 首領縮進蛋裡：鏡頭先看蛋合起來，再抬頭看巨劍的銅箍斷開、劍飛出去，最後低頭回到蛋上，交還給玩家。
       // 玩家已經動手處理蛋旁邊的東西，就不再佔著鏡頭。

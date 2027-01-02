@@ -99,20 +99,35 @@ export const worn = [
   [32 * Math.sin(0.012 * (1452 - gate)) + 14, 1452, 1.1, 3.8],
   [4, tower - 68, 2.5, 17],
 ];
-function thin(x, r, luck) {
+export function thin(x, r, luck) {
   for (const [a, b, near, far] of worn) {
     const d = Math.hypot(x - a, r - b);
     if (d < far && luck > ((d - near) / (far - near)) ** 0.8) return true;
   }
   return false;
 }
+// 花不是哪裡都長。大片的空隙由緩變的雜訊決定，成叢的地方比以前密，叢與叢之間只有零星幾株。
+// 主景附近照人工規劃的花帶，不挖空。
+const gaps = [-0.08, 0.06, -0.12, -0.2, 0.04];
+export function patch(i, x, r, seed = planting[i].seed) {
+  const near = Math.min(1, Math.max(0, (Math.hypot(x, tower - r - starts[i][1]) - 52) / 44)),
+    n = 0.66 * drift(x / 54, r / 45, seed + 211) + 0.4 * drift(x / 17, r / 21, seed + 223) + 0.12 * drift(x / 5, r / 6, seed + 229),
+    k = Math.min(1, Math.max(0, (n - gaps[i] + 0.1) / 0.24));
+  return 1 - near * (1 - k * k * (3 - 2 * k));
+}
 export function plant(i, u, v, q, c = planting[i]) {
   const bits = hash(u, v, c.seed + i * 47),
     x = spacing * (u + 0.05 + (0.9 * (bits & 1023)) / 1024),
     r = spacing * (v + 0.05 + (0.9 * ((bits >>> 10) & 1023)) / 1024);
   if (!region(i, x, r, 0.45)) return false;
+  const grouped = patch(i, x, r, c.seed),
+    chance = (bits >>> 20) / 4096;
+  // 先用最鬆的條件擋掉大部分，省下算花帶的時間。
+  if (i !== 2 && chance >= 0.02 + 1.5 * grouped * c.density) return false;
   const cluster = bed(i, x, r, c);
-  if ((bits >>> 20) / 4096 >= cluster * c.density) return false;
+  // 林下開得密的地方採得到花，一直都有。
+  const lush = i === 2 && cluster > 0.62 ? 1 : grouped;
+  if (chance >= cluster * c.density * (0.02 + 1.2 * lush)) return false;
   const gene = hash(v, u, c.seed + 29);
   if (i === 2 && thin(x, r, ((gene >>> 18) & 255) / 255)) return false;
   q.id = key(u, v);

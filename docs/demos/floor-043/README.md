@@ -4,7 +4,7 @@ status: draft
 ai_assisted: true
 ai_role: "Codex 依層主方案 A 及 24 張設計圖製作程序化地圖、環境瀏覽介面及自測；Claude 將主城改建為紫藤五梭城，並製作枝葉圖集與後製更新，並接入共用天空、登入、選單、存檔與選用鍵位；Codex 調整地形和實例剔除、花田材質、幀調度與環境互動"
 human_curator: "@waterdolphinkiller"
-human_reviewed: false
+human_reviewed: true
 ---
 
 # 第 43 層 · 星芒花海與孤塔
@@ -24,6 +24,7 @@ human_reviewed: false
 | `city2-plan.js`、`town-plan.js` | 街道走向、地籍、55 棟房子的位置和擋路範圍。`town` 有 200 塊門牌，`ghost` 的 145 塊是空地，留著編號給任務和檢查對照 |
 | `wisteria-plan.js`、`wisteria-crown.js` | 樹形。只有數字，Node 可以直接測 |
 | `wisteria.js` | 花冠、樹幹、地面、花圃、落花、螢火蟲。花只長在鏡頭周圍，數量固定，城多大都一樣 |
+| `stir.js` | 人走過城裡留下的動靜：花往兩旁倒、水面起圈、螢火蟲閃開，以及哪裡是水、多深。只有數字，Node 可以直接測 |
 | `city2-scene.js`、`city2-wares.js`、`wisteria-works.js` | 房子、屋頂、櫥窗，任務建築的外形和店鋪大招牌 |
 | `wisteria-market.js` | 早市攤位、噴泉、公告框、郵筒、站牌、日晷 |
 | `town-animals.js`、`town-animals-plan.js` | 柴犬、橘白貓、白鴿、松鼠 |
@@ -73,7 +74,7 @@ human_reviewed: false
 
 ## 戰鬥
 
-出木門往左，沿城牆走到淺紫花海，那裡有三隻線軸木傀和一隻紅綢剪娘。直接開 [#F06](https://waterdolphinkiller.github.io/sao-100-floors/demos/floor-043/#F06) 按 V 也會到附近，但收穫不保存。
+從牆角的紫花門出城就是淺紫花海（廣場有採花的平車直達），那裡有三隻線軸木傀和一隻紅綢剪娘。直接開 [#F06](https://waterdolphinkiller.github.io/sao-100-floors/demos/floor-043/#F06) 按 V 也會到附近，但收穫不保存。
 
 | 操作 | 鍵盤滑鼠 | 手機 |
 | --- | --- | --- |
@@ -161,6 +162,12 @@ video.src = await assets.blobUrl('video/moves/azrael-myriad.mp4'); // 檔名是�
 ```
 
 換新版影片時沿用同一個檔名，放回 `video/moves/`，再執行 `node scripts/asset_upload.mjs docs/demos/floor-043 video/moves`，最後提交清單。`video/` 不要加入 Git。
+
+### 花草怎麼進場
+
+花的位置由種子決定，每次來都長在同一個地方，遠處看到的和走到腳邊的是同一株。`sward.js` 把地面切成小塊，由近到遠分批算好，還沒走出城門或還沒跨進隔壁的花海，那一邊就先種好。近處一株不少，遠處按籤抽掉一部分，留下的畫大一點補滿，退場的那幾株先縮到零才收掉。距離都寫在 `reach-plan.js`。
+
+五境的花一叢一叢長，叢和叢之間留空地（`realm-plan.js` 的 `patch`）。`barren.js` 列出不長花的地方：石板路、採石場石台、刑場、礦軌、林道、峽道、熔岩邊和城門口踩實的地。太陡的岩壁也不長。
 
 ### 散在花海的野怪
 
@@ -330,6 +337,7 @@ video.src = await assets.blobUrl('video/moves/azrael-myriad.mp4'); // 檔名是�
 - **推門進去**：指揮所、旅店和二樓客房、禮拜堂、水門貨棧和自己的小屋。房間搭在街道上方四十公尺，窗外是真的湖和塔。規則在 `rooms-plan.js`，外觀在 `rooms.js`，進出在 `rooms-run.js`。
 - **隨身包**：按 I 打開，放懷表、花茶、解毒結晶、轉移結晶和空心果，也能設三組換裝，用 4、5、6 切換。規則在 `carry-plan.js`，視窗在 `satchel.js`。
 - **代步**：廣場和五座城門之間有平車，走到過的站才能搭。到過的野外營地可以搭貨車去，沿舊道走一段會加快。規則在 `way-plan.js`。
+- **花門**：五座城門外是五境，花海只在五個牆角碰到城牆，以前要沿牆外走六百多公尺。現在每個牆角開一座花門，拱上垂著那片花海顏色的花，出門就是花海的舊路。採花的平車天天跑，不必先走到過。任務指引也改走花門。位置和擋路在 `pass-plan.js`。
 - **護目鏡**：打鬥時標出判罪鴉羽、瑟拉菲娜的真身和拍點，以及凱爾薩斯和塞壬提斯的拖曳邊界。規則在 `sight-plan.js`。
 - **小屋**：五條街各有一間，短租 3,500，買斷 45,000，打贏守層戰後是 29,000。可以擺戰利品、養動物、請人喝茶、釘照片和聽銅匣。
 - **街上**：後巷補給箱、掛牌的屋門、二十五行的攤子、十處浮雕拓印、十張合照、四種動物和街頭小劇場。小遊戲有修錶、合奏、染布和掌鍋。零工的工錢每一輪有上限，一輪是遊玩二十七分鐘。
@@ -655,6 +663,8 @@ node carry-check.mjs
 node mess-check.mjs
 node score-check.mjs
 node spread-check.mjs
+node stir-check.mjs
+node pass-check.mjs
 node roof-check.mjs
 node scene-check.mjs
 node night-check.mjs
@@ -666,4 +676,4 @@ node city2-check.mjs
 node screen-check.mjs
 ```
 
-side-check 和 plot-check 把八條支線的每一種選法走完，並檢查獎勵只給一次。arms-check 檢查武器、強化和修理。rooms-check 檢查每個房間的記號都走得到。life-check 檢查補給箱、屋門、攤子、合照和每一句選項。passers-check 檢查路人的路線不穿牆。roof-check 檢查屋頂路線走得通、鐵箱拿得到。scene-check 把十場小劇場演一遍，檢查走位、道具和演員歸還。night-check 檢查巡夜路線、灰袍人影和寄售單子。rain-check 檢查下雨的時間表、比例和哪些地方不下雨。score-check 檢查每一首的檔案、授權和署名，以及什麼時候放哪一首。spread-check 檢查野怪的位置、數量上限、收放、重生、背後接近和巡邏。lava-check 檢查熔岩走不進去、結殼過得去，以及石頭的擋路外框。peak-check 檢查白石大山的高度、擋路範圍有沒有貼著石面。animals-check 檢查小動物不穿房子、走得回來，小劇場借得到。city2-check 是城的接口契約，也確認改建前的存檔位置不會把人困在樓縫裡。screen-check 用隨機視線核對被大牆擋掉的東西確實看不見。viewer-check 檢查地籍座標、樹木前後視角、轉向裁剪、細節切換、像素預算和自動畫質的升降規則。花田與五境檢查包含生成資料的受損與恢復規則。interaction-check 檢查玩家接觸分區、跨尾上傳和傷痕到期。systems-check 檢查登入規則、偏好、存檔隔離和共用動作對應。duel-check 檢查劍技、怪物招式、狀態和營地打不打得完。grove-check 檢查樹瘤、藤牆、修繕和蒼骨的四招，並讓自動玩家打十場。kiln-check 檢查熱浪和噴氣的範圍、岩墩遮不遮得住、凱爾薩斯和鹿神的招式，也各打十場。rail-check 檢查軌道、關口、庚鈞和督軍。tide-check 檢查游泳、暗潮、踏冰的藥量、落水自救、航標、滑索、塞壬提斯和判罪鴉羽。quarry-check 檢查採石場走不走得通、配重湊不湊得出來、流沙、撬楔、塔爾貢和槍騎的招式，以及五聲塔鐘。spire-check 照指路箭頭從塔底走到圓廳再走下來，並檢查鐵閘、路石和銅鐘的順序。crown-check 檢查三個形態、兩次蛋殼、釘楔、第五聲、黑冰和倒下重來，並讓自動玩家打四場。talk-check 檢查長台詞切開以後一字不漏。story-check 另查商店的帳、進度存檔和每個人走不走得到。
+side-check 和 plot-check 把八條支線的每一種選法走完，並檢查獎勵只給一次。arms-check 檢查武器、強化和修理。rooms-check 檢查每個房間的記號都走得到。life-check 檢查補給箱、屋門、攤子、合照和每一句選項。passers-check 檢查路人的路線不穿牆。roof-check 檢查屋頂路線走得通、鐵箱拿得到。scene-check 把十場小劇場演一遍，檢查走位、道具和演員歸還。night-check 檢查巡夜路線、灰袍人影和寄售單子。rain-check 檢查下雨的時間表、比例和哪些地方不下雨。score-check 檢查每一首的檔案、授權和署名，以及什麼時候放哪一首。pass-check 檢查五座花門走得通、平車到得了、花一路走過去不會多也不會少、路面和礦軌上沒有花。stir-check 檢查城裡的水深和踏腳石、路人不走進河裡、撥開的花會站回來、螢火蟲不穿過身體。spread-check 檢查野怪的位置、數量上限、收放、重生、背後接近和巡邏。lava-check 檢查熔岩走不進去、結殼過得去，以及石頭的擋路外框。peak-check 檢查白石大山的高度、擋路範圍有沒有貼著石面。animals-check 檢查小動物不穿房子、走得回來，小劇場借得到。city2-check 是城的接口契約，也確認改建前的存檔位置不會把人困在樓縫裡。screen-check 用隨機視線核對被大牆擋掉的東西確實看不見。viewer-check 檢查地籍座標、樹木前後視角、轉向裁剪、細節切換、像素預算和自動畫質的升降規則。花田與五境檢查包含生成資料的受損與恢復規則。interaction-check 檢查玩家接觸分區、跨尾上傳和傷痕到期。systems-check 檢查登入規則、偏好、存檔隔離和共用動作對應。duel-check 檢查劍技、怪物招式、狀態和營地打不打得完。grove-check 檢查樹瘤、藤牆、修繕和蒼骨的四招，並讓自動玩家打十場。kiln-check 檢查熱浪和噴氣的範圍、岩墩遮不遮得住、凱爾薩斯和鹿神的招式，也各打十場。rail-check 檢查軌道、關口、庚鈞和督軍。tide-check 檢查游泳、暗潮、踏冰的藥量、落水自救、航標、滑索、塞壬提斯和判罪鴉羽。quarry-check 檢查採石場走不走得通、配重湊不湊得出來、流沙、撬楔、塔爾貢和槍騎的招式，以及五聲塔鐘。spire-check 照指路箭頭從塔底走到圓廳再走下來，並檢查鐵閘、路石和銅鐘的順序。crown-check 檢查三個形態、兩次蛋殼、釘楔、第五聲、黑冰和倒下重來，並讓自動玩家打四場。talk-check 檢查長台詞切開以後一字不漏。story-check 另查商店的帳、進度存檔和每個人走不走得到。

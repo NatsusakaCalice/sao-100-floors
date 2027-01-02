@@ -1,6 +1,7 @@
 // 街上的路人走哪裡、何時多何時少、嘴裡說什麼。不碰畫面，Node 可以直接測。
 import { point, step } from './layout.js';
 import { index } from './town-plan.js';
+import { streamAt, streamWide } from './wisteria-plan.js';
 import { alleyAt, lane, OUTER, world } from './city2-plan.js';
 
 const { abs, cos, hypot, sin } = Math;
@@ -23,7 +24,11 @@ export const thresholds = [0, 1, 2, 3, 4].flatMap((i) => {
 
 // 走法：街心兩側各一條，店後的巷子一條。
 const strip = (i, s) => [50, 94, OUTER.to].map((r) => ((p) => [p.x, p.z])(world(i, r, lane(i, r) + s * (i === 1 ? 1.5 : 1.7))));
-const behind = (i, s) => [OUTER.from, OUTER.to].map((r) => at(i, r, alleyAt(i, s)));
+const behind = (i, s) =>
+  i === 1 && s < 0
+    ? // 水街西側的巷子現在是花河，路人沿著靠街的那一岸走。
+      Array.from({ length: 13 }, (_, k) => OUTER.from + ((OUTER.to - OUTER.from) * k) / 12).map((r) => at(i, r, streamAt(r) + streamWide(r) + 1.5))
+    : [OUTER.from, OUTER.to].map((r) => at(i, r, alleyAt(i, s)));
 const inward = [[0, -27], [26, -8], [16, 22], [-16, 22], [-26, -8]];
 // 廣場上繞開花壇和噴泉的走法。
 const plaza = [

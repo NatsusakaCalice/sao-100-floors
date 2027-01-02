@@ -6,6 +6,7 @@ import { consignBox, notice, springs, world } from './city2-plan.js';
 import { booths, desk } from './stall-plan.js';
 import { box as chest, stops, table } from './way-plan.js';
 import { placeOf } from './plot-plan.js';
+import { posts, spot, wing } from './pass-plan.js';
 
 const { sin, cos, abs, min, max, floor, PI } = Math;
 const TAU = PI * 2;
@@ -14,6 +15,9 @@ const metal = (m = 0.85, r = 0.32) => ({ metal: m, rough: r });
 const OAK = 0x6e4a33, DARK = 0x46302a, BARK = 0x6b4f3f, PALE = 0xa9794f, BRONZE = 0xb07a3a, GOLD = 0xe0ac4e, COPPER = 0xc46f42, VERDIGRIS = 0x5fa08c, IRON = 0x45434c, IVORY = 0xefe6d8, ROCK = 0xb3acb0;
 // 五條街的顏色，和花色裡的五條街一致。
 const STREET = [0xe0b04a, 0x5f8fe0, 0x7ab878, 0xe0606e, 0xe09a62];
+
+// 五片花海的花色。
+const MEADOW = [0x81acf9, 0xb89adf, 0xfff3d0, 0xffa25b, 0xeb95aa];
 
 export function furnish({ k, shapes, out, flap, pend, spin, eaves, hang, steams }) {
   const { go, box, cyl, ball, ring, turned, sleek, tube, plate } = shapes;
@@ -287,7 +291,7 @@ export function furnish({ k, shapes, out, flap, pend, spin, eaves, hang, steams 
 
   // ---- 平車站牌：彎藤吊一只車輪，輪心是那條街的顏色。燈在 life-props.js，到過才亮 ----
   for (const o of stops) k.at(go(o.x, 0, o.z, o.yaw), () => {
-    const c = o.id === 'cart-plaza' ? 0xa884e8 : STREET[o.i];
+    const c = o.id === 'cart-plaza' ? 0xa884e8 : o.bloom === undefined ? STREET[o.i] : MEADOW[o.bloom];
     vine(0, 0, 2.3, 0.05, 2);
     k.add(turned([[0.26, 0], [0.24, 0.12], [0.1, 0.2]], 14), ROCK, { kind: STONE });
     k.add(tube([[0, 2.2, 0], [0, 2.42, 0.06], [0, 2.44, 0.22], [0, 2.3, 0.32]], 0.028, 14, 5), OAK, { kind: WOOD });
@@ -298,6 +302,64 @@ export function furnish({ k, shapes, out, flap, pend, spin, eaves, hang, steams 
       for (const s of [-1, 1]) k.add(cyl(0.11, 0.11, 0.04, 18).rotateX(PI / 2).translate(0, 0, s * 0.02), c, { rough: 0.5, glow: 0.12 });
     });
   });
+
+  // ---- 花門：兩棵老藤從牆角長出來，往中間靠成一座尖拱，底下垂著那片花海顏色的花 ----
+  for (let i = 0; i < 5; i++) {
+    const o = spot(i, posts.r),
+      a = -(i + 0.5) * step,
+      place = (x, y, v) => [o.x + x * cos(a) + v * sin(a), y, o.z - x * sin(a) + v * cos(a)],
+      // 拱的中線。t 由零到一，從柱腳到拱尖。
+      bow = (t) => [posts.x * (1 - t ** 1.9) + 0.9 * sin(PI * t), 15.6 * (1 - (1 - t) ** 1.75)];
+    k.at(go(o.x, 0, o.z, a), () => {
+      for (const s of [-1, 1]) {
+        for (let j = 0; j < 3; j++) {
+          const r0 = 0.95;
+          k.add(tube(Array.from({ length: 15 }, (_, q) => {
+            const t = q / 14,
+              [x, y] = bow(t),
+              w = (r0 * (1 - 0.72 * t)) * 0.62,
+              e = (j * TAU) / 3 + t * 7.5 * s;
+            return [s * (x + w * cos(e)), y - 0.25, w * sin(e)];
+          }), 0.46 - 0.05 * j, 42, 7), j ? BARK : OAK, { kind: WOOD });
+        }
+        // 樹根往外抓住石板。
+        for (let j = 0; j < 5; j++) {
+          const e = (j / 5) * TAU + 0.4;
+          k.add(tube([[s * posts.x + 0.3 * cos(e), 1.3, 0.3 * sin(e)], [s * posts.x + 1.0 * cos(e), 0.45, 1.0 * sin(e)], [s * posts.x + 1.9 * cos(e), 0.02, 1.9 * sin(e)]], 0.3, 10, 6), BARK, { kind: WOOD });
+        }
+        // 拱尖交叉以後翹出去的兩條梢。
+        k.add(tube([[s * 0.2, 15.2, 0], [-s * 1.3, 16.4, 0.1], [-s * 2.9, 16.7, 0], [-s * 3.8, 16.1, -0.1]], 0.16, 14, 6), OAK, { kind: WOOD });
+        // 門柱上掛一盞燈。
+        lamp(s * (posts.x - 2.3), 5.4, 0.6, 0.24, 0xffcf86, i + s);
+        k.add(tube([[s * (posts.x - 0.4), 5.9, 0.3], [s * (posts.x - 1.5), 6.0, 0.5], [s * (posts.x - 2.3), 5.44, 0.6]], 0.05, 10, 5), OAK, { kind: WOOD });
+      }
+      // 門楣：一道彎木，中間一朵石雕的花，五瓣是那片花海的顏色。
+      k.add(tube([[-7.4, 11.2, 0], [0, 12.5, 0], [7.4, 11.2, 0]], 0.17, 22, 6), OAK, { kind: WOOD });
+      for (const v of [-1, 1]) k.at(go(0, 12.5, v * 0.3, v < 0 ? PI : 0), () => {
+        k.add(ring(1.28, 0.09, 40, 8), GOLD, metal());
+        for (let j = 0; j < 5; j++) k.add(plate([[0, 0.16], [0.34, 0.42], [0.42, 0.78], [0.2, 1.06], [0, 0.98], [-0.2, 1.06], [-0.42, 0.78], [-0.34, 0.42]], 0.12, 0.03).rotateZ((j * TAU) / 5), MEADOW[i], { rough: 0.45, glow: 0.22 });
+        k.add(ball(0.24, 0, 0, 0.1, 12), GOLD, metal());
+      });
+    });
+    // 花從拱上垂下來，中間讓出一條路，兩側垂得低。第三千位以後的籤是花海的順序。
+    for (const s of [-1, 1]) for (let j = 0; j < 17; j++) {
+      const t = 0.24 + (0.76 * j) / 16,
+        [x, y] = bow(t),
+        free = 5.2 + 3.4 * (1 - x / posts.x),
+        l = min(1.8 + 3.4 * abs(sin(j * 2.9 + i)), y - free);
+      if (l < 0.5) continue;
+      for (const v of [-0.7, 0, 0.7]) hang(...place(s * x, y + 0.1, v), a + 0.3 * sin(j * 5 + v * 3), 1.7, l * (v ? 0.8 : 1), 3000 + i * 100 + j * 2.7 + v);
+    }
+    for (let j = 0; j < 13; j++) {
+      const x = -7.2 + j * 1.2;
+      hang(...place(x, 12.5 - 0.024 * x * x, 0), a, 1.4, 1 + 1.5 * abs(sin(j * 1.9)), 3000 + i * 100 + 60 + j * 1.3);
+    }
+    // 門廊兩側矮牆上也垂著花。
+    for (const s of [-1, 1]) for (let j = 0; j < 14; j++) {
+      const q = spot(i, wing.from + 1 + ((wing.to - wing.from - 2) * j) / 13, s * (wing.x - 0.12));
+      hang(q.x, wing.high + 0.16, q.z, a + PI / 2, 2.1, 0.7 + 0.8 * abs(sin(j * 2.3 + i)), 3000 + i * 100 + 80 + j);
+    }
+  }
 
   // ---- 日晷：石蓮托著銅盤 ----
   {

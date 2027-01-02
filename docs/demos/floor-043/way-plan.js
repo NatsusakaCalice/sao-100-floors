@@ -1,5 +1,6 @@
 // 代步：城門之間的順路空車、城外舊運料道的疾行、廣場測繪台的順風車，還有公告板旁的收發木箱。規則和話都在這裡，不碰畫面。
-import { gate, step } from './layout.js';
+import { corner, gate, step } from './layout.js';
+import { gates as blooms } from './pass-plan.js';
 import { fields, locate, margin, trail } from './field-plan.js';
 import { local, worlds } from './realm-plan.js';
 import { hearth, road } from './root-plan.js';
@@ -18,6 +19,8 @@ const stop = (id, i, r, x, name) => ({ id, i, ...along(i, r, x), yaw: atan2(-x *
 export const stops = [
   stop('cart-plaza', 4.5, 24, 0, ['轉移門廣場的平車站', 'Plaza Cart Stop']),
   ...streets.map(([zh, en], i) => stop('cart-' + i, i, gate - 46, i === 0 ? -10.5 : 10.5, [zh + '的平車站', en + ' Cart Stop'])),
+  // 牆角的五座花門。採花的車天天跑，不必先走到過。
+  ...blooms.map(([zh, en], i) => ({ ...stop('bloom-' + i, i + 0.5, corner - 34, 9.5, [zh + '的平車站', en + ' Cart Stop']), bloom: i, r: corner - 34 })),
 ];
 // 空車停在牌子旁邊，車身順著街。
 export const parked = (o) => ({ x: o.x + 2.3 * cos(o.yaw), z: o.z - 2.3 * sin(o.yaw), yaw: o.yaw + PI / 2 });
@@ -25,7 +28,7 @@ export const parked = (o) => ({ x: o.x + 2.3 * cos(o.yaw), z: o.z - 2.3 * sin(o.
 export const near = 9;
 // 下車站的位置：牌子靠街心的那一側。
 export const arrive = (o) => {
-  const to = o.id === 'cart-plaza' ? { x: 0, z: 0 } : along(o.i, gate - 46),
+  const to = o.id === 'cart-plaza' ? { x: 0, z: 0 } : along(o.i, o.r ?? gate - 46),
     d = hypot(to.x - o.x, to.z - o.z),
     p = { x: o.x + ((to.x - o.x) / d) * 2.6, z: o.z + ((to.z - o.z) / d) * 2.6 };
   return { ...p, look: atan2(p.x - to.x, p.z - to.z) };
@@ -88,13 +91,18 @@ const act = (zh, en, ...deeds) => ({ text: [zh, en], do: deeds });
 export const pinSets = { trade: ['商鋪', 'shops'], door: ['掛鈴的門', 'doors with bells'], cache: ['後巷箱子', 'supply crates'], home: ['招租的小屋', 'lofts to let'] };
 export function stopScript(o, c) {
   const { gates } = c.life.travel,
-    others = stops.filter((q) => q !== o && (q.id === 'cart-plaza' || gates.includes(q.id)));
+    others = stops.filter((q) => q !== o && q.bloom === undefined && (q.id === 'cart-plaza' || gates.includes(q.id))),
+    fields = stops.filter((q) => q !== o && q.bloom !== undefined);
   return {
     start: {
       lines: others.length
         ? [['送完貨的空車正要往回走。車夫拍拍車板：「順路，上來吧。」', 'An empty cart is about to head back. The driver pats the boards. “I’m going that way. Hop on.”']]
-        : [['站牌上畫著五座城門，都還沒點亮。', 'The sign shows five gates, none of them lit.'], ['走到哪一座門，那一座的牌子就會亮，以後可以搭空車過去。', 'Walk to a gate and its sign lights up. After that you can ride there.']],
-      choices: [...others.map((q) => act(`搭車去${q.id === 'cart-plaza' ? '廣場' : streets[q.i][0]}。`, `Ride to the ${q.id === 'cart-plaza' ? 'plaza' : streets[q.i][1]}.`, 'life:cart:' + q.id)), bye],
+        : [['站牌上畫著五座城門，都還沒點亮。底下另畫了五朵花，採花的車天天都跑。', 'The sign shows five gates, none of them lit. Below them are five flowers: the picking carts run every day.'], ['走到哪一座門，那一座的牌子就會亮，以後可以搭空車過去。', 'Walk to a gate and its sign lights up. After that you can ride there.']],
+      choices: [...others.map((q) => act(`搭車去${q.id === 'cart-plaza' ? '廣場' : streets[q.i][0]}。`, `Ride to the ${q.id === 'cart-plaza' ? 'plaza' : streets[q.i][1]}.`, 'life:cart:' + q.id)), { text: ['去花海。', 'Out to the meadows.'], to: 'bloom' }, bye],
+    },
+    bloom: {
+      lines: [['採花的車停在牆角的五座花門，出了門就是花海。', 'The picking carts stop at the five flower gates in the corners of the wall. The meadows begin right outside.']],
+      choices: [...fields.map((q) => act(`去${blooms[q.bloom][0]}，門外是${blooms[q.bloom][2]}。`, `To the ${blooms[q.bloom][1]}, by ${blooms[q.bloom][3]}.`, 'life:cart:' + q.id)), { text: ['再想想。', 'Let me think.'], to: 'start' }],
     },
   };
 }

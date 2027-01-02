@@ -43,7 +43,7 @@ import { signs } from './plaque.js';
 import { sample } from './town-mesh.js';
 import { front } from './front.js';
 import { umbra } from './umbra.js';
-import { whereabouts } from './whereabouts.js';
+import { beyond, whereabouts } from './whereabouts.js';
 import { LAYER } from './critters.js';
 import { T, pi, cos, sin } from './kit.js';
 import { step, point, center, tower } from './layout.js';
@@ -767,7 +767,7 @@ function render(waterOnly) {
   background.visible =
     !top &&
     ((!inField && zone < 0 && here !== 'T04') ||
-      Math.hypot(p.x, p.z) < 1100 ||
+      Math.hypot(p.x, p.z) < 1150 ||
       (p.y > 80 && here[0] !== 'T') ||
       p.x * sin(camera.rotation.y) + p.z * cos(camera.rotation.y) > 0);
   // 搭好就先送出它的著色器，顯示卡不必等其他東西搭完才開工。
@@ -779,8 +779,11 @@ function render(waterOnly) {
   }
   fauna = creatures?.(p, atlas, !!theatre?.herd) ?? null;
   fauna?.write(camera, renderer.getDrawingBufferSize(frameSize).multiplyScalar(closeView() ? finish.share : 1).round());
-  flowers(p, here, budget, evening, camera);
-  realms.update(zone, p, budget, camera);
+  const near = top || atlas || !afoot() ? null : beyond(p, here),
+    sown = !inField && near?.field >= 0 ? fields[near.field] : here;
+  scene.userData.strolling = afoot();
+  flowers(p, sown, budget, evening, camera, sown !== here);
+  realms.update(zone < 0 && near ? near.realm : zone, p, budget, camera, zone < 0);
   if (address || shop >= 0 || /^[FEW]/.test(here)) spire.roof.visible = false;
   // 從廣場向外看，視錐止於市區霧層內，天空同步縮入遠裁面。
   const localPlaza = here === 'C01' && p.length() < 126 && p.y < 30;
@@ -856,7 +859,7 @@ function render(waterOnly) {
   }
   if (warming) return;
   if (!warming && !cold) rain.prepare(afoot() ? trek.eye : p, scenery.revision + '/' + swap);
-  if (flower && background.visible) flower.reflect(camera, { dome: light.dome, mist: scene.fog?.color ?? new T.Color(0x9fb4cc), weak: weak || quality === 'eco' });
+  if (flower && background.visible) flower.reflect(finish.memory);
   finish.movers(afoot() ? trek.patches(camera) : [], afoot() && trek.brisk);
   finish(scene, camera, closeView(), mode, waterOnly);
   if (!opened) {
@@ -932,6 +935,17 @@ let boarding = false,
   // 上次記下的位置，以及站定的時刻。
   kept = null,
   stood = 0;
+// 鏡頭附近的路人，螢火蟲也要讓他們。最多六個。
+const strangers = () => {
+  const c = camera.position,
+    list = [];
+  for (const m of passers?.town.crowd.members ?? []) {
+    if (m.fade < 0.3) continue;
+    const d = Math.hypot(m.x - c.x, -m.y - c.z);
+    if (d < 24) list.push({ x: m.x, y: m.h ?? 0, z: -m.y, d, speed: 1 });
+  }
+  return list.sort((a, b) => a.d - b.d).slice(0, 6);
+};
 const tell = (zh, eng) => {
   const el = by('notice');
   el.textContent = en ? eng : zh;
@@ -1108,6 +1122,7 @@ async function board() {
     ring: (name, o) => clash.ring(name, o),
     glimpsed: () => daily.act('life:glimpse'),
   });
+  made.ford = (x, z) => flower?.wet(x, z) ?? 0;
   passers ??= createPassers({ scene, camera, height: made.ground.heightAt, small: matchMedia('(pointer: coarse)').matches, view: () => errands.view(), english: () => en });
   score ??= createScore(() => (prefs.muted ? 0 : prefs.music / 100));
   // 小劇場。人和動物走近才就位，字幕浮在畫面上方，不擋走路。
@@ -1932,6 +1947,9 @@ function frame(now) {
       journey?.update(dt);
       glide?.update();
       if (trek.advance(dt, keys, motion)) dirty = true;
+      // 花、水面和螢火蟲跟著人反應。
+      const trod = flower && background.visible ? flower.tread(motion ? dt : 0, housing?.room ? null : trek.at) : null;
+      if (trod) workshop?.step(trod);
       meet.update(trek.at);
       survey?.(dt);
       // 打完一會兒就把滑鼠還給玩家。
@@ -1998,7 +2016,7 @@ function frame(now) {
     if (d < 4000 && !panel.open && (active || motion) && now - petalTick >= (d > 1000 ? 240 : weak ? 62 : active ? 12 : 31)) {
       const dt = Math.min(0.12, (now - petalTick) / 1000);
       petalTick = now;
-      flower.update(motion ? dt : active ? dt : 0, { camera, hero: afoot() ? trek.at : null, hour, marks: marksNow(), ring: chime, visit: chime, height: canvas.height, order: fresh[2].realmOrder, dawn, cleared: args.has('marks') ? +args.get('marks') > 5 : !!shared?.spire?.cleared });
+      flower.update(motion ? dt : active ? dt : 0, { camera, hero: afoot() && !housing?.room ? trek.at : null, others: company ? strangers() : [], hour, marks: marksNow(), ring: chime, visit: chime, height: canvas.height, order: fresh[2].realmOrder, dawn, cleared: args.has('marks') ? +args.get('marks') > 5 : !!shared?.spire?.cleared });
       dirty = true;
     }
   }
