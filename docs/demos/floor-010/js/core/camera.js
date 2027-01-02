@@ -2,6 +2,7 @@
 // 對齊 /workspace/VISUAL_BENCHMARK_SPEC.md：Kirito 身高 1.74 m、鏡頭距離 5.4 m、eyeHeight 1.58 m
 import { createFollowCamera } from '../../../../shared/camera/follow-camera.js';
 import { createSeeThrough } from '../../../../shared/camera/see-through.js';
+import { createWallView } from '../../../../shared/camera/wall-view.js'; // 背靠牆時保住主角與面前的敵人
 
 export const VIEW_PRESETS = Object.freeze({
   'bamboo-bird':      { player: { x: 0, z: 20, yaw: Math.PI }, camera: { position: [0, 38, 66], target: [0, 2, -8] } },
@@ -32,9 +33,19 @@ export function createCameraController(camera, world) {
   });
 
   const seeThrough = createSeeThrough();
+  const wallView = createWallView();
+  const baseFov = camera.fov;
+  let wallFov = baseFov;
   let viewLock = null;
   let currentViewName = null;
   let pitch = 0.16;
+
+  function setWallFov(fov) {
+    if (Math.abs(wallFov - fov) < 0.01) return;
+    wallFov = fov;
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
 
   function setPitch(delta) {
     pitch = Math.max(-0.22, Math.min(0.65, pitch + delta));
@@ -76,6 +87,8 @@ export function createCameraController(camera, world) {
       camera.position.set(viewLock.px, viewLock.py, viewLock.pz);
       camera.lookAt(viewLock.tx, viewLock.ty, viewLock.tz);
       camera.updateMatrixWorld(true);
+      wallView.reset();
+      setWallFov(baseFov);
       seeThrough.update({ x: player.state.px, y: 1.58, z: player.state.pz }, dt, false);
       return;
     }
@@ -83,6 +96,24 @@ export function createCameraController(camera, world) {
     // follow-camera: yaw=0 鏡頭在 +z；本層玩家 yaw=PI 朝北(-z)，鏡頭應在玩家後方(+z)，故傳 yaw + PI
     follow.update(pos, player.state.yaw + Math.PI, pitch, dt);
     follow.apply(camera, player.group);
+    // 背靠牆的鏡頭：鏡頭被牆推近時，視線最多往下 50 度，不夠的用較寬視角補足
+    const back = Math.hypot(camera.position.x - pos.x, camera.position.z - pos.z);
+    const high = camera.position.y;
+    const half = baseFov * Math.PI / 360;
+    const v = wallView.step(dt, {
+      back,
+      high,
+      down: Math.atan2(high - 1.58, Math.max(back, 1e-3)),
+      own: Math.max(0, pitch),
+      half,
+    });
+    if (v) {
+      const yaw = player.state.yaw + Math.PI;
+      camera.rotation.set(-v.down, yaw, 0, 'YXZ');
+      setWallFov(v.half * 360 / Math.PI);
+    } else {
+      setWallFov(baseFov);
+    }
     camera.updateMatrixWorld(true);
     seeThrough.update({ x: pos.x, y: 1.58, z: pos.z }, dt, true);
   }
@@ -90,6 +121,7 @@ export function createCameraController(camera, world) {
   return {
     follow,
     seeThrough,
+    wallView,
     setPitch,
     applyView,
     releaseView,

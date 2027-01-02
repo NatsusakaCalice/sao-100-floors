@@ -1,5 +1,6 @@
 // 第 10 層共用選單（aincrad-ui）+ 輕量對話／提示橋接（不與 js/visuals/sao-hud.js 重複建 HUD）
 import { createMenu, settingsPanel, syncSettings, paintVolume } from '../../../../shared/aincrad-ui/menu.js';
+import { createUiSkin } from '../../../../shared/ui-skin/skin.js'; // S54：選單的兩款外觀（白色浮列／全息投影）
 
 const PREF_KEY = 'floor010.ui.prefs.v1';
 
@@ -25,6 +26,8 @@ export function createSharedMenu({ onQuality, onMute, onSave, onLoad, onVolume, 
     help: ['說明', 'HELP'],
   };
   const menu = createMenu(dialog, tabs, '10');
+  // S54：本層主色取竹林苔綠（主色參考「苔地」），選擇只記在第 10 層
+  const skin = createUiSkin({ floor: 10, accent: '#8fa63f', panel: 'sheet', lean: false });
 
   const persist = () => {
     try { localStorage.setItem(PREF_KEY, JSON.stringify(prefs)); } catch (err) {
@@ -34,7 +37,7 @@ export function createSharedMenu({ onQuality, onMute, onSave, onLoad, onVolume, 
 
   function show(id) {
     if (id === 'settings') {
-      menu.render({ id, html: settingsPanel(prefs), info: '第 010 層・和風竹林與武士之城' });
+      menu.render({ id, html: skin.control() + settingsPanel(prefs), info: '第 010 層・和風竹林與武士之城' });
       syncSettings(dialog, prefs);
     } else if (id === 'storage') {
       menu.render({
@@ -109,7 +112,7 @@ export function createSharedMenu({ onQuality, onMute, onSave, onLoad, onVolume, 
   let dlgOpen = false;
   function closeDialog() {
     const box = document.getElementById('f10Dlg');
-    if (box) box.style.display = 'none';
+    if (box) box.classList.remove('talking');
     dlgOpen = false;
   }
 
@@ -117,21 +120,27 @@ export function createSharedMenu({ onQuality, onMute, onSave, onLoad, onVolume, 
     const box = document.getElementById('f10Dlg');
     if (!box) return;
     document.getElementById('f10DlgTitle').textContent = title;
-    document.getElementById('f10DlgText').textContent = text;
+    const textEl = document.getElementById('f10DlgText');
+    textEl.textContent = text;
+    const line = textEl.parentElement;
+    line.classList.remove('in');
+    void line.offsetWidth;
+    line.classList.add('in');
     const btns = document.getElementById('f10DlgBtns');
     btns.innerHTML = '';
     const list = choices.length ? choices : [{ label: '關閉', onClick: closeDialog }];
-    for (const c of list) {
+    list.forEach((c, i) => {
       const b = document.createElement('button');
       b.type = 'button';
+      b.className = 'us-answer' + (c.id === 'leave' || c.id === 'close' || !choices.length ? ' quiet' : '') + (i === 0 ? ' on' : '');
       b.textContent = c.label || '繼續';
       b.onclick = () => {
         closeDialog();
         c.onClick?.();
       };
       btns.appendChild(b);
-    }
-    box.style.display = 'block';
+    });
+    box.classList.add('talking');
     dlgOpen = true;
   }
 
@@ -145,6 +154,7 @@ export function createSharedMenu({ onQuality, onMute, onSave, onLoad, onVolume, 
   });
 
   return {
+    skin,
     open,
     close,
     dialog,

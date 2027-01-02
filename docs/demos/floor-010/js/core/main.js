@@ -13,6 +13,8 @@ import { createSharedMenu } from './ui.js';
 import { startDynres } from './dynres.js';
 import { createInputController } from './input.js';
 import { mountContent } from './contentBridge.js';
+import { createFloor10BossBar } from './boss-bar.js';
+import { createBossStrikeFx } from '../visuals/boss-strike-fx.js';
 
 const params = new URLSearchParams(location.search);
 const isPhone = params.get('quality') === 'phone' ||
@@ -251,6 +253,15 @@ content?.handle?.on?.('monsterDefeated', (info) => {
   const pos = m ? { x: m.x, y: 0.9, z: m.z } : { x: player.state.px, y: 0.9, z: player.state.pz };
   visuals.vfx?.shatter?.({ position: pos, count: isPhone ? 28 : 42, exp: info?.xp });
 });
+const bossBar = createFloor10BossBar({ getBoss: () => content?.handle?.boss });
+const bossStrikeFx = createBossStrikeFx({
+  scene,
+  camera,
+  isPhone,
+  getBoss: () => content?.handle?.boss,
+  events: content?.handle,
+});
+
 content?.handle?.on?.('bossShatter', () => {
   visuals.vfx?.shatter?.({ position: { x: 0, y: 1.1, z: -72 }, count: isPhone ? 48 : 90, size: 1.35 });
   hitStopT = Math.max(hitStopT, 0.12);
@@ -333,6 +344,8 @@ function loop(now) {
     paused,
     camera,
   });
+  bossBar.update();
+  bossStrikeFx.update(dt, player.state);
 
   renderer.info.reset();
   lighting.render();

@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-ui-skin="white" data-ui-panel="sheet">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
   <title>第 010 層：和風竹林與武士之城 — Aincrad Gold 3D</title>
   <link rel="icon" href="data:,">
   <script type="importmap">
@@ -14,6 +14,11 @@
   }
   </script>
   <link rel="stylesheet" href="../../shared/aincrad-ui/menu.css">
+  <!-- S54 共用介面風格（白色浮列／全息投影）與 NPC 對話外觀；本層樣式放在其後 -->
+  <link rel="stylesheet" href="../../shared/ui-skin/skin.css">
+  <link rel="stylesheet" href="../../shared/ui-skin/holo.css">
+  <link rel="stylesheet" href="../../shared/ui-skin/talk.css">
+  <link rel="stylesheet" href="../../shared/status-hud/boss-bar.css">
   <style>
     html, body { margin: 0; height: 100%; overflow: hidden; background: #101914; color: #ece6d6; font-family: "Noto Sans TC", "PingFang TC", system-ui, sans-serif; touch-action: none; }
     #gl { position: fixed; inset: 0; z-index: 1; }
@@ -31,20 +36,22 @@
       opacity: 0; transition: opacity .28s ease;
     }
     #f10Toast.show { opacity: 1; }
-    #f10Dlg {
-      position: fixed; left: 50%; bottom: 92px; transform: translateX(-50%); z-index: 42;
-      width: min(560px, 90vw); padding: 14px 18px; display: none;
-      background: rgba(14,18,24,.9); border: 1.5px solid rgba(201,178,122,.7); border-top: 4px solid #c94a38;
-      border-radius: 4px; color: #f0eadc; box-shadow: 0 8px 28px rgba(0,0,0,.55);
+    /* S54 talk.css 負責 NPC 對話外觀；這裡只放本層差異與顯示開關 */
+    #f10Dlg { position: fixed; }
+    #f10Dlg:not(.talking) { display: none; }
+    /* 對話中藏起本層觸控鍵與搖桿，避免壓在台詞與回答上 */
+    body:has(#f10Dlg.talking) #f10Touch { visibility: hidden; }
+    /* 選單按鈕跟著介面風格換色 */
+    html[data-ui-skin] #f10MenuBtn {
+      color: var(--us-ink); background: var(--us-sheet); border-color: var(--us-rule);
+      font-family: var(--us-font);
     }
-    #f10Dlg h3 { margin: 0 0 6px; font-size: 15px; color: #f0d79a; }
-    #f10Dlg p { margin: 0 0 10px; font-size: 13px; line-height: 1.55; }
-    #f10Dlg .btns { display: flex; flex-wrap: wrap; gap: 8px; }
-    #f10Dlg button {
-      padding: 5px 12px; border-radius: 3px; border: 1px solid rgba(201,178,122,.65);
-      background: rgba(34,48,58,.9); color: #f5efe0; font-size: 12.5px; cursor: pointer;
+    html[data-ui-skin] #f10MenuBtn:hover { background: var(--us-inset); }
+    /* 共用首領血條（status-hud boss-bar）：疊在本層 HUD（z-index 32）之上，避開左上狀態欄與右上小地圖 */
+    .sh-boss { z-index: 33; --boss-left: 330px; --boss-right: 180px; --boss-top: 12px; }
+    @media (max-width: 900px), (pointer: coarse) {
+      .sh-boss { --boss-left: 168px; --boss-right: 176px; --boss-top: 8px; }
     }
-    #f10Dlg button:hover { background: #3f6b3a; }
     #f10Touch {
       position: fixed; inset: auto 0 0 0; z-index: 36; display: none;
       justify-content: space-between; align-items: flex-end; padding: 12px 14px max(12px, env(safe-area-inset-bottom));
@@ -70,11 +77,11 @@
   <div id="gl"></div>
   <button id="f10MenuBtn" type="button">選單 Esc</button>
   <div id="f10Toast" role="status" aria-live="polite"></div>
-  <div id="f10Dlg" role="dialog" aria-modal="false">
-    <h3 id="f10DlgTitle"></h3>
-    <p id="f10DlgText"></p>
-    <div class="btns" id="f10DlgBtns"></div>
-  </div>
+  <!-- S54 talk.css：NPC 對話外觀（底部橫幅），開關與按鍵仍由 js/core/ui.js 處理 -->
+  <section id="f10Dlg" class="us-talk us-talk-panel" role="dialog" aria-modal="false">
+    <p class="us-talk-line" aria-live="polite"><b id="f10DlgTitle"></b><span id="f10DlgText"></span></p>
+    <div class="us-talk-answers" role="group" id="f10DlgBtns"></div>
+  </section>
   <div id="f10Touch">
     <div id="f10Joy"><div id="f10Stick"></div></div>
     <div id="f10TouchBtns">
