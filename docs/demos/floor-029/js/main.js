@@ -8,7 +8,8 @@ import { watchOrientation } from '../../../shared/phone/orient.js';
 import { stopZoom } from '../../../shared/phone/zoom.js';
 import { playWhenSilent } from '../../../shared/phone/sound.js';
 import { createFpsMeter } from '../../../shared/fps-meter/fps-meter.js';
-import { screen } from './start.js';
+import { screen, flag, spoken } from './start.js';
+import { lang } from './lang.js';
 import * as THREE from 'three';
 import { loadAssets } from './assets.js';
 import { Game } from './game.js';
@@ -70,10 +71,15 @@ async function boot(hot) {
   let save = null; try { save = hot && hot.v === 1 ? hot : JSON.parse(localStorage.getItem('f029.save') || 'null'); if (save && save.v !== 1) save = null; } catch { } ui.has = !!save;
   // LINK START：按下去先解鎖聲音，登入和潛行跑完才開始，中間遊戲不收操作
   const vol = v => { try { snd.master?.gain.setTargetAtTime(snd.vol.on ? .9 * v : 0, snd.ac.currentTime, .25); } catch { } };
-  const go = s => { I.clear(); I.k = {}; I.drop(); snd.play('quest'); if (s && s.tut) G.tut = s.tut; $('who').textContent = screen.playerId; G.start(s); if (s && !coarse && !I.locked()) ui.toast('點一下畫面，就能用滑鼠轉視角', 5); };
-  screen.muted = () => !(ui.set.sfx > 0); screen.calm = () => ui.set.calm;
+  const go = (s, skipped) => { I.clear(); I.k = {}; I.drop(); snd.play('quest'); if (s && s.tut) G.tut = s.tut; $('who').textContent = screen.playerId; G.start(s);
+    if (!s && !skipped && !ui.set.calm && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      G.arrival = 4.5;
+      ui.area(['薄冰湖','FLOOR 029   /   THIN ICE LAKE']);
+    } if (s && !coarse && !I.locked()) ui.toast('點一下畫面，就能用滑鼠轉視角', 5); };
+  ui.onLang = flag; spoken.then(v => { ui.set.lang = v; }); screen.muted = () => !(ui.set.sfx > 0); screen.calm = () => ui.set.calm;
   screen.on('help', () => { snd.unlock(); ui.open('help'); }).on('settings', () => { snd.unlock(); ui.open('set'); }).on('info', () => ui.open('ver'))
-    .on('press', () => { snd.unlock(); vol(.22); }).on('enter', ({ choice }) => { vol(1); go(choice === 'resume' ? save : null); });
+    .on('lang', () => { ui.set.lang = lang() === 'en' ? 'zh' : 'en'; ui.apply(); ui.speak(); })
+    .on('press', () => { snd.unlock(); vol(.22); }).on('enter', ({ choice, skipped }) => { vol(1); go(choice === 'resume' ? save : null, skipped); });
   // 換新版時分頁會自動重載並帶回進度，也一樣先停在起始畫面，由玩家按 LINK START 接著玩
   screen.ready({ resume: save ? 'Lv ' + (save.lv || 43) : null });
   const reel=document.createElement('button');reel.className='watch29';reel.textContent='▷ 王房觀賞 · 35 秒';reel.onclick=()=>{snd.unlock();vol(1);watch(G);};document.querySelector('.ss').append(reel);

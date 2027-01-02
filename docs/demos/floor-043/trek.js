@@ -17,6 +17,8 @@ const { min, max, hypot, atan2, PI } = Math;
 const wrap = (a) => a - 2 * PI * Math.floor((a + PI) / (2 * PI)),
   ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
+// 走動時該播的動作。
+const GAITS = new Set(['Walk', 'Run', 'Sprint', 'Wade', 'Jump']);
 export function createScenery() {
   const ground = createGround({ footing: floorAt, solids: townSolids() });
   // 廣場的花圃、城外的岩塊和各境主景陸續搭好，到齊一批就補進來。
@@ -80,6 +82,9 @@ export async function createTrek({ scene, camera, sun, admit }) {
     palm = new T.Vector3(),
     thumb = new T.Vector3();
   let on = false,
+    // 走路時姿勢卡在別的動作上多久了。
+    jam = 0,
+    shallow = 0,
     shown = false,
     yaw = 0,
     pitch = 0.16,
@@ -186,7 +191,7 @@ export async function createTrek({ scene, camera, sun, admit }) {
   }
   // 身子在水面上下的位置。掉下去時越落越快，浮著時跟著水起伏。
   function soak(dt) {
-    const goal = mode === 'swim' ? swimmer.sink : mode === 'ice' ? 0.1 : 0,
+    const goal = mode === 'swim' ? swimmer.sink : mode === 'ice' ? 0.1 : -shallow,
       high = at.y + sink;
     if (sink > goal + 0.4 || fall > 0) {
       fall += 21 * dt;
@@ -300,6 +305,8 @@ export async function createTrek({ scene, camera, sun, admit }) {
     get brisk() {
       return brisk;
     },
+    // 城裡的淺水有多深，由 wisteria.js 告訴。腳陷進水裡，走得慢一點。
+    ford: null,
     get fight() {
       return fight;
     },
@@ -478,8 +485,9 @@ export async function createTrek({ scene, camera, sun, admit }) {
       // 說話和看望遠鏡時怪物也停下來。
       const wish = fight && !regard && !lens ? fight.step(dt, at, { moving: !!press, sprint, facing: way }) : null,
         go = wish?.hold || mount ? null : press,
-        want = go ? (sprint ? PACE.sprint : PACE.run) * (wish?.pace ?? 1) : 0;
+        want = go ? (sprint ? PACE.sprint : PACE.run) * (wish?.pace ?? 1) * (1 - 1.1 * shallow) : 0;
       mode = wish?.mode ?? 'dry';
+      shallow = mode === 'dry' && !high && !mount && at.y < 1 ? (api.ford?.(at.x, at.z) ?? 0) : 0;
       if (wish?.hold || mount) speed = 0;
       if (go) shift = go;
       speed += (want - speed) * ease(go ? 9 : 13, dt);
@@ -560,7 +568,11 @@ export async function createTrek({ scene, camera, sun, admit }) {
       const moved = speed > 0 || hypot(at.x - before.x, at.y - before.y, at.z - before.z) > 1e-4,
         old = camera.position.clone(),
         afloat = mode === 'swim';
-      if (moved || lively || fight) avatar.update(dt, { speed: afloat || mount ? 0 : gaitOf(speed), walkPhase: stride * 2.6, grounded: !lift && fall < 2, wade: mode === 'wade' });
+      if (moved || lively || fight) avatar.update(dt, { speed: afloat || mount ? 0 : gaitOf(speed), walkPhase: stride * 2.6, grounded: !lift && fall < 2, wade: mode === 'wade' || shallow > 0.12 });
+      // 保險：人在走、手上沒事，姿勢卻停在別的動作上，就放開它，不讓人用滑的。
+      const posed = avatar.getState();
+      jam = speed > 0.8 && !afloat && !mount && !lift && !(fight?.occupied ?? false) && !GAITS.has(posed.activeAction) ? jam + dt : 0;
+      if (jam > 1.2) (avatar.setForm(posed.form, { animate: false }), (jam = 0));
       swimmer.update(dt, { swimming: afloat, speed });
       swimmer.bear(dt, !!fight?.burden);
       plant();

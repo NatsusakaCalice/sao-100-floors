@@ -1,3 +1,6 @@
+import {lang} from './lang.js';
+import {stories} from './almanac.js';
+import {tales} from './stories.js';
 import { readiness } from './temper.js';
 import { gear, legs, stamps, seams, sites } from './ledger.js';
 import { MAT, PLATES, PLATE_TX, LAMP_TX, CHESTS } from './data.js';
@@ -44,12 +47,13 @@ export function pages(ui,h) {
     return [mast('log','第三渡隊　／　主線',V.main()[1],btn(V.track?'改追蹤主線':'回到渡線',()=>V.follow(''))),
       h('h3',{},'渡誌委託　'+n+' / 4'),node('cards',legs.map((l,i)=>{
         const at=V.step[l.id],s=l.steps[at],last=l.steps[at-1];
-        return node('entry'+(s?'':' complete'),node('line',h('small',{},'0'+(i+1)+'　'+l.name_en),h('b',{},s?at+' / '+l.steps.length:'已完成')),
+        return node('entry'+(s?'':' complete'),node('line',h('small',{},'0'+(i+1)+(lang()==='en'?'':'　'+l.name_en)),h('b',{},s?at+' / '+l.steps.length:'已完成')),
           h('strong',{},l.name_zh),text(s?l.note:V.outcome(l)),
           last?h('details',{},h('summary',{},'重讀線索'),l.steps.slice(0,at).map(([id,t,...lines])=>text(sites[id].name_zh+'　'+lines.join('')))):null,
           h('small',{},l.fee+' 珂爾　'+Object.entries(l.items).map(([k,n])=>MAT[k]+' ×'+n).join('　')),
           s?node('line',node('',h('b',{},sites[s[0]].name_zh),text(s[1])),track(l.id)):null);
       })),
+      h('h3',{},'聚落故事　'+tales.filter(t=>t.zone<0&&G.tales.done(t.id)).length+' / '+tales.filter(t=>t.zone<0).length),stories(ui,h,-1),
       h('h3',{},'湖上舊事'),node('cards',[
         ['八塊船牌',G.hungN===8?'已掛回八塊':('找到 '+G.plates.length+'／8，掛回 '+(G.hungN||0)+'。帶回鎮上的船牌牆。')],
         ['三盞沒點的燈',G.lampQ===2?'已點亮'+G.lampL.map(i=>LAMP_TX[i]).join('、'):G.lampQ?'點亮 '+G.lampL.length+'／3。'+(G.lampL.length===3?'找塔維交差。':'先去東西淺灘。'):'跟貝蘭談過後，找雜貨商塔維。'],
@@ -100,6 +104,10 @@ export function pins(G) {
   for(const l of legs){
     const step=l.steps[V.step[l.id]];
     if(step) list.push({...sites[step[0]],id:l.id,kind:'quest',name_zh:l.name_zh+' · '+step[1]});
+  }
+  for(const t of tales) if(t.zone<0&&!G.tales.done(t.id)){
+    const on=G.tales.active(t),p=G.tales.where(on?G.tales.step(t).at:'@'+t.giver,-1);
+    if(p) list.push({x:p.x,z:p.z,id:'tale:'+t.id,kind:'tale',name_zh:on?t.zh+' · '+G.tales.step(t).todo:'有事相求 · '+t.zh});
   }
   for(const s of [...stamps,...seams]) if(V.available(s)) list.push(s);
   return list;

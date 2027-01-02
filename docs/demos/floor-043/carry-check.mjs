@@ -138,7 +138,8 @@ assert.equal(heat.wear, 2.5);
 // ---- 站牌、營地、測繪台 ----
 const ground = createGround({ footing: () => 0, solids: [...townSolids(), ...lifeSolids()] }),
   others = [...spots.values(), ...places, ...trades, ...caches, ...doors, ...reliefs];
-assert.equal(way.stops.length, 6);
+// 廣場、五座城門，再加牆角的五座花門。
+assert.equal(way.stops.length, 11);
 assert.equal(way.camps.length, 5);
 for (const o of [...way.stops, way.table, way.box]) {
   const s = ground.settle(o);
@@ -154,7 +155,7 @@ for (const o of way.stops) {
 }
 for (const o of way.camps) assert.equal(zoneOf(way.dropAt(o)), o.zone, o.id);
 const pair = (p, where) => assert(Array.isArray(p) && p.length === 2 && p.every((t) => t?.trim()) && !/魔法|附魔|magic/i.test(p.join()), where + JSON.stringify(p));
-for (const life of [blankLife(), { ...blankLife(), travel: { gates: way.stops.slice(1).map((o) => o.id), camps: way.camps.map((o) => o.id), pins: ['door'] } }])
+for (const life of [blankLife(), { ...blankLife(), travel: { gates: way.stops.slice(1).filter((o) => o.bloom === undefined).map((o) => o.id), camps: way.camps.map((o) => o.id), pins: ['door'] } }])
   for (const yard of [false, true]) {
     const c = { life, yard };
     for (const script of [...way.stops.map((o) => way.stopScript(o, c)), way.tableScript(c), way.boxScript(c)])

@@ -105,14 +105,28 @@ const COMES_AFTER = 45, LEAVES = 71.3; // seconds of sitting, from environment.y
 export function createLamb({ flock, herd, solid, tree }) {
   const { life, beasts } = herd, ewe = beasts[MOTHER], L = flock.add('lamb', { size: SIZE, seed: .43 }, Lamb), heard = [];
   L.own = ewe; life.avoid(L); solid.push(L); // the others walk round it, and its mother lets it come as close as it likes
-  const { between, chance } = life, you = { x: 0, y: 0, z: 0, speed: 0 };
-  let side = 1, act = 'stands', left = 2, goals = [], quiet = 6, lost = null, calls = [], clock = 0, trouble = null, hole = null, kept = false, handed = null, thirsty = 0, out = false, answers = 0, comes = false; // kept: it has been carried, and lies down where you put it. handed: seconds since you set it down in front of Halden. out: you are out of the hole with it. answers: seconds until its mother answers. comes: she is on her way. lost: where, { x, z }. trouble: seconds to the fall, below 0. hole: the one it has fallen into
+  const { between, chance } = life, you = { x: 0, y: 0, z: 0, speed: 0, yaw: 0 };
+  // tries: seconds it has been trying to get to where it can drink.
+  let side = 1, act = 'stands', left = 2, tries = 0, goals = [], quiet = 6, lost = null, calls = [], clock = 0, trouble = null, hole = null, kept = false, handed = null, thirsty = 0, out = false, answers = 0, comes = false; // kept: it has been carried, and lies down where you put it. handed: seconds since you set it down in front of Halden. out: you are out of the hole with it. answers: seconds until its mother answers. comes: she is on her way. lost: where, { x, z }. trouble: seconds to the fall, below 0. hole: the one it has fallen into
 
   /** A place beside its mother. ahead and out: metres from the middle of her. */
   const beside = (ahead, out) => { const s = sin(ewe.facing), c = cos(ewe.facing); return { x: ewe.x + s * ahead + c * out * side, z: ewe.z + c * ahead - s * out * side }; };
+  /** Which side of her you are on, 1 or -1; or 0 if you are about in line with her. back: metres behind you, where the view is from. */
+  const yourSide = (back = 0) => { const k = (you.x + sin(you.yaw) * back - ewe.x) * cos(ewe.facing) - (you.z + cos(you.yaw) * back - ewe.z) * sin(ewe.facing); return abs(k) > .5 ? k > 0 ? 1 : -1 : 0; };
+  const line = new THREE.Line3(), part = new THREE.Vector3(), closest = new THREE.Vector3();
+  /** Seen from there, does one of the others stand in front of all of it? */
+  function hiddenFrom(eye) {
+    const s = sin(L.facing), c = cos(L.facing), others = beasts.filter(b => away(b) < 12);
+    return [[.27, .50], [0, .36], [-.20, .36]].every(([ahead, up]) => { // its head, its middle and its back end
+      line.set(eye, A.set(L.x + s * ahead, (L.y ?? 0) + up * (1 - .5 * L.lying), L.z + c * ahead));
+      return others.some(b => [-.34, 0, .34].some(k => { part.set(b.x + sin(b.facing) * k * b.size, (b.y ?? 0) + (.62 - .28 * b.lying) * b.size, b.z + cos(b.facing) * k * b.size); return line.closestPointToPoint(part, true, closest).distanceTo(part) < .32 * b.size; }));
+    });
+  }
   const away = p => hypot(p.x - L.x, p.z - L.z), still = () => ewe.pace < .05 && !ewe.fright;
   const face = (dt, angle, rate = 2.6) => { const off = turnTo(angle - L.facing); L.facing += clamp(off, -1, 1) * min(1, dt * rate); return abs(off); };
-  function begin(what, seconds) { act = what; left = seconds; L.wags = 0; L.kneels = false; L.liesDown = what === 'lies'; L.wants = what === 'nibbles' ? 'graze' : what === 'looks' ? 'look' : 'stand'; }
+  /** Run there, but round its mother, not through her. */
+  const round = goal => { const by = life.past(L, goal, { x: ewe.x, z: ewe.z, r: .36 }); return by === goal ? goal : { ...goal, x: by.x, z: by.z }; };
+  function begin(what, seconds) { act = what; left = seconds; tries = 0; L.wags = 0; L.kneels = false; L.liesDown = what === 'lies'; L.wants = what === 'nibbles' ? 'graze' : what === 'looks' ? 'look' : 'stand'; }
   function put() { const p = beside(-.1, .85); Object.assign(L, { x: p.x, z: p.z, y: undefined, pace: 0, facing: ewe.facing, leap: null, watching: null, lying: herd.asleep ? 1 : 0 }); begin(herd.asleep ? 'lies' : 'stands', between(1, 3)); }
   function cry(loud = 1) { if (quiet > 0) return; quiet = between(9, 26); const n = Math.floor(3 * chance()); L.call(BLEATS[n]); heard.push({ name: 'lamb-bleat-' + (n + 1), at: L, loud }); }
 
@@ -141,7 +155,7 @@ export function createLamb({ flock, herd, solid, tree }) {
     if (quiet < 0) { quiet = between(14, 32); const n = Math.floor(3 * chance()); L.call(BLEATS[n]); heard.push({ name: 'lamb-bleat-' + (n + 1), at: L, loud: .55 }); if (out && !comes && !answers) answers = 1.5; }
   }
   // ---- Its mother knows that voice. She answers, and comes. ----
-  const LONGFOLD = { x: -640, z: 160 }; // the way home
+  const LONGFOLD = { x: -1780, z: 390 }; // the way home, far past where you can follow
   const REACHES = 290, HILL = 620; // metres: how far off she still hears it, and how far from the tree she goes
   function ewecall(loud = 1) { heard.push({ name: 'ewe-call-' + (1 + Math.floor(2 * chance())), at: ewe, loud, far: true }); ewe.left = 1; }
   function mother(dt, dark) {
@@ -166,7 +180,7 @@ export function createLamb({ flock, herd, solid, tree }) {
   function shown(dt) {
     clock += dt; L.shivers = 0; const near = away(ewe), was = handed; handed += dt; if (handed === dt && !comes) { comes = true; eweQuiet = 2; } L.liesDown = false; L.wants = 'look'; L.wags = near < 7 ? 1 : 0; L.watching = handed % 5 < 2.4 ? you : ewe;
     for (const t of [.7, 3.6, 8]) if (was < t && handed >= t) { const n = Math.floor(3 * chance()); L.call(BLEATS[n]); heard.push({ name: 'lamb-bleat-' + (n + 1), at: L, loud: .8 }); }
-    life.stir(L, dt, null); if (lets && near < 9 || handed > 240) { handed = null; lost = null; thirsty = 1; begin('follows', 0); if (near < 9) L.hop(.2); }
+    life.stir(L, dt, null); if (lets && near < 9 || handed > 240) { handed = null; lost = null; thirsty = 1; side = yourSide(4) || yourSide() || side; begin('follows', 0); if (near < 9) L.hop(.2); }
   }
   let lets = false;
   /** Beside you, where you put it down. It stays, and looks up at you now and then. */
@@ -188,7 +202,7 @@ export function createLamb({ flock, herd, solid, tree }) {
   // ---- Somebody has sat still for a while. It comes up to them, has a good look, and lies down against their side. ----
   let friend = false, company = null; // friend: you have brought it back, now or on an earlier visit. company: { stage, t, bed, way }
   function keepsCompany(dt, seat, sat, minute) {
-    const C = company ??= { stage: 'walks', t: 0, gone: 0, bed: besideYou(seat, tree), seat, looks: 0 }, { bed } = C; C.t += dt; L.kneels = false; L.latched = false; C.gone = sat ? 0 : C.gone + dt; const then = stage => { C.stage = stage; C.t = 0; C.way = null; };
+    const C = company ??= { stage: 'walks', t: 0, gone: 0, bed: besideYou(seat, tree), seat, looks: 0 }, { bed } = C; if (sat && hypot(you.x - bed.x, you.z - bed.z) > 3.5) sat = 0; /* you have sat down somewhere else */ C.t += dt; L.kneels = false; L.latched = false; C.gone = sat ? 0 : C.gone + dt; const then = stage => { C.stage = stage; C.t = 0; C.way = null; };
     if (C.stage !== 'returns' && (minute > LEAVES || herd.asleep || (!sat && (C.stage === 'walks' || C.gone > 7)))) then('returns'); // it goes when you have gone, or when the others do
     act = 'visits'; L.wags = C.stage === 'greets' ? 1 : 0; L.wants = 'stand'; L.watching = null; L.liesDown = false;
     if (C.stage === 'walks') {
@@ -216,7 +230,7 @@ export function createLamb({ flock, herd, solid, tree }) {
   const hopping = (dt, often) => { if (!L.leap && L.pace > 1 && chance() < dt * often) L.hop(between(.10, .20)); };
 
   function update(dt, { player, minute, rest }) {
-    Object.assign(you, { x: player.at.x, y: player.at.y + 1.5, z: player.at.z, speed: player.speed }); quiet -= dt; L.unseen = !!L.riding && L.riding.on > .3 && !player.body.visible; const dark = minute > 91 || minute < 9; if (comes || waits || ewe.alone || handed !== null || L.riding) mother(dt, dark);
+    Object.assign(you, { x: player.at.x, y: player.at.y + 1.5, z: player.at.z, speed: player.speed, yaw: player.yaw }); quiet -= dt; L.unseen = !!L.riding && L.riding.on > .3 && !player.body.visible; const dark = minute > 91 || minute < 9; if (comes || waits || ewe.alone || handed !== null || L.riding) mother(dt, dark);
     if (L.riding) { kept = handed === null; hole = null; return held(dt); } if (handed !== null) return shown(dt); if (kept) return stays(dt); if (lost) return alone(dt, minute);
     const sat = rest?.seconds ?? 0, free = friend && !thirsty && !comes && !dark && !herd.asleep, met = hypot(you.x - L.x, you.z - L.z); herd.nearby = friend && !comes ? MOTHER : -1; herd.lambComes = !!company || (free && met < 70);
     if (company || (free && sat > COMES_AFTER && met < 70 && minute < LEAVES - .5 && player.seat && act !== 'drinks')) return keepsCompany(dt, player.seat, sat, minute);
@@ -224,7 +238,8 @@ export function createLamb({ flock, herd, solid, tree }) {
     if (moved || gap > 30 || L.x === 0 && L.z === 0) put();
     const close = hypot(you.x - L.x, you.z - L.z), shy = close < (you.speed > 3 ? 6 : 2.3); // it lets you look, but not touch
     L.watching = close < 7 && !herd.asleep && act !== 'drinks' && act !== 'plays' ? you : null;
-    if (shy) { const s = sin(ewe.facing), c = cos(ewe.facing), k = (you.x - ewe.x) * c - (you.z - ewe.z) * s; if (abs(k) > .5 && (k > 0 ? 1 : -1) === side && act !== 'follows') { side = -side; begin('follows', 3); } } // behind its mother, where you can't reach it
+    const knows = friend && you.speed <= 3, yours = yourSide(); // it knows who carried it home, as long as you don't come running
+    if (knows ? close < 5 && yours === -side && !['follows', 'drinks', 'plays'].includes(act) : shy && yours === side && act !== 'follows') { side = -side; begin('follows', 3); } // round to your side of its mother; or behind her, where you can't reach it
 
     if (herd.asleep && (!ewe.alone || ewe.liesDown)) { if (act !== 'lies') begin('lies', 60); const p = beside(-.15, .82); if (away(p) > .5 && L.lying < .05 && !L.liesDown) life.stir(L, dt, { ...p, speed: 1 }); else life.stir(L, dt, null); return; }
     const playing = act === 'plays' && ewe.pace < .5 && !ewe.fright; // a step or two of hers doesn't end a game
@@ -239,19 +254,19 @@ export function createLamb({ flock, herd, solid, tree }) {
     }
     if (thirsty === 2 && act !== 'drinks') thirsty = 0; if ((left -= dt) < 0) next();
     if (act === 'drinks') { // head under her, tail going
-      if (ewe.lying > .05 || ewe.act === 'aside') return next(); ewe.left = max(ewe.left ?? 0, 1.5); L.looks = 1; L.around = (L.around ?? []).filter(s => s !== ewe);
-      const p = beside(.07, .52), there = away(p) < .10, aim = ewe.facing + PI + side * .74; if (!there && !L.latched) { life.stir(L, dt, { ...p, speed: clamp(away(p) * 1.6, .25, 1.4) }); left += dt; return; }
+      if (ewe.lying > .05 || ewe.act === 'aside' || ewe.pace > .15 || tries > 6) return next(); /* she walks on, or something is in the way */ ewe.left = max(ewe.left ?? 0, 1.5); L.looks = 1; L.around = (L.around ?? []).filter(s => s !== ewe);
+      const p = beside(.07, .52), there = away(p) < .10, aim = ewe.facing + PI + side * .74; if (!there && !L.latched) { life.stir(L, dt, { ...p, speed: clamp(away(p) * 1.6, .25, 1.4) }); left += dt; tries += dt; return; }
       L.latched = true; life.stir(L, dt, null); const off = face(dt, aim, 3.2); L.wants = off < .3 ? 'drink' : 'stand'; L.kneels = off < .3; L.wags = L.lying > .25 ? 1 : 0; return;
     } L.latched = false;
     if (act === 'plays') {
       const goal = goals[0]; if (!goal) { life.stir(L, dt, null); if (L.pace < .3 && !L.hopped) { L.hopped = true; L.hop(.24); left = min(left, 1.2); } return; }
-      L.hopped = false; if (life.stir(L, dt, { ...goal, speed: 3.1 }, you) < .7) goals.shift(); hopping(dt, 1.3); return;
+      L.hopped = false; life.stir(L, dt, round({ ...goal, speed: 3.1 }), you); if (away(goal) < .7) goals.shift(); hopping(dt, 1.3); return;
     }
     if (act === 'nibbles' && gap > 1.6) { const p = beside(.1, .9); life.stir(L, dt, { ...p, speed: .5 }); return; }
     if (act === 'stands' && quiet < 0 && chance() < dt * .1) cry(.7);
     life.stir(L, dt, null);
   }
-  return { lamb: L, ewe, heard, update, put, lose, fall, get lost() { return !!lost; }, set friend(v) { friend = v; if (v && !comes && !lost) herd.nearby = MOTHER; }, /** What it does while you sit under the tree, or null. */ get company() { return company?.stage ?? null; },
+  return { lamb: L, ewe, heard, update, put, lose, fall, hiddenFrom, get lost() { return !!lost; }, set friend(v) { friend = v; if (v && !comes && !lost) herd.nearby = MOTHER; }, /** What it does while you sit under the tree, or null. */ get company() { return company?.stage ?? null; },
     /** Has somebody picked it up? */ get kept() { return kept; }, /** You are out of the hole with it. */ set out(v) { if (v && !out) quiet = Math.min(quiet, 1.2); out = v; },
     /** You set it down in front of Halden; its mother may have it once `lets` is true. */ hand() { handed = 0; kept = false; }, set lets(v) { lets = v; }, set waits(v) { waits = v; }, set lingers(v) { lingers = v; }, set master(v) { master = v; }, get coming() { return comes; }, get handed() { return handed !== null; }, get down() { return !!hole && !L.riding; }, get landed() { return !!hole && !L.riding && !L.drop && act !== 'falls'; }, set trouble(t) { trouble = t; }, get doing() { return act; }, do(what, seconds = 20) { begin(what, seconds); if (what === 'plays') { act = 'looks'; for (let i = 0; i < 400 && act !== 'plays'; i++) { act = 'stands'; next(); } } },
     /** For checking: put you a few steps away, looking at it. */

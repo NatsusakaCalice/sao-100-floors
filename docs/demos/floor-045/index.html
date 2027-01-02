@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>琉璃水都與千瀑花園｜第 045 層 · 全層探索 v0.10.4</title>
+<title>琉璃水都與千瀑花園｜第 045 層 · 全層探索 v0.25.0</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="atlas.css">
 <link rel="stylesheet" href="routes.css">
@@ -13,19 +13,19 @@
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="SAO 100 Floors" />
   <meta property="og:url" content="https://waterdolphinkiller.github.io/sao-100-floors/demos/floor-045/" />
-  <meta property="og:title" content="琉璃水都與千瀑花園｜第 045 層 · 全層探索 v0.10.4" />
+  <meta property="og:title" content="琉璃水都與千瀑花園｜第 045 層 · 全層探索 v0.25.0" />
   <meta property="og:description" content="SAO 100 Floors 第 45 層「琉璃水都與千瀑花園」瀏覽器實機世界（層主：@KuoBoss）：階梯運河、懸崖花園、溪谷濕地與瀑後水工遺跡。免安裝點擊即玩。" />
   <meta property="og:image" content="https://waterdolphinkiller.github.io/sao-100-floors/og-image.jpg" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="琉璃水都與千瀑花園｜第 045 層 · 全層探索 v0.10.4" />
+  <meta name="twitter:title" content="琉璃水都與千瀑花園｜第 045 層 · 全層探索 v0.25.0" />
   <meta name="twitter:description" content="SAO 100 Floors 第 45 層「琉璃水都與千瀑花園」瀏覽器實機世界（層主：@KuoBoss）：階梯運河、懸崖花園、溪谷濕地與瀑後水工遺跡。免安裝點擊即玩。" />
   <meta name="twitter:image" content="https://waterdolphinkiller.github.io/sao-100-floors/og-image.jpg" />
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"琉璃水都與千瀑花園｜第 045 層 · 全層探索 v0.10.4","url":"https://waterdolphinkiller.github.io/sao-100-floors/demos/floor-045/","description":"SAO 100 Floors 第 45 層「琉璃水都與千瀑花園」瀏覽器實機世界（層主：@KuoBoss）：階梯運河、懸崖花園、溪谷濕地與瀑後水工遺跡。免安裝點擊即玩。","applicationCategory":"GameApplication","operatingSystem":"Web Browser (WebGL / WebGPU)","isAccessibleForFree":true,"image":"https://waterdolphinkiller.github.io/sao-100-floors/og-image.jpg","isPartOf":{"@type":"WebSite","url":"https://waterdolphinkiller.github.io/sao-100-floors/"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebApplication","name":"琉璃水都與千瀑花園｜第 045 層 · 全層探索 v0.25.0","url":"https://waterdolphinkiller.github.io/sao-100-floors/demos/floor-045/","description":"SAO 100 Floors 第 45 層「琉璃水都與千瀑花園」瀏覽器實機世界（層主：@KuoBoss）：階梯運河、懸崖花園、溪谷濕地與瀑後水工遺跡。免安裝點擊即玩。","applicationCategory":"GameApplication","operatingSystem":"Web Browser (WebGL / WebGPU)","isAccessibleForFree":true,"image":"https://waterdolphinkiller.github.io/sao-100-floors/og-image.jpg","isPartOf":{"@type":"WebSite","url":"https://waterdolphinkiller.github.io/sao-100-floors/"}}</script>
 </head>
 <body>
 <div id="sky"></div>
-<header><small>FLOOR 045　/　v0.10.4</small><h1>琉璃水都與千瀑花園</h1>
-<div class="routes"><button id="district">澄階上城</button><a href="../../#atlas">百層塔圖</a></div></header>
+<header><small>FLOOR 045　/　v0.25.0</small><h1>琉璃水都與千瀑花園</h1>
+<div class="routes"><button id="surveyMode">工程毛胚</button><button id="district">澄階上城</button><a href="../../#atlas">百層塔圖</a></div></header>
 <nav aria-label="視角">
 <button data-mode="map" aria-pressed="true">全層</button><button data-mode="fly">飛行</button><button data-mode="walk">步行</button>
 </nav>
@@ -46,19 +46,31 @@
 <section><strong id="name">載入樓層中…</strong><div id="coords"></div><span id="fps"></span></section>
 <div id="hint"></div><div id="scale"></div>
 <dialog id="options" aria-labelledby="optionsTitle">
-<button id="dismiss" aria-label="關閉設定">×</button>
-<small>FLOOR 045</small><h2 id="optionsTitle">探索設定</h2>
+
+<label>語言<select id="language"><option value="zh-Hant">繁體中文</option><option value="en">English</option></select></label>
+<label>減少動態效果<select id="motion"><option value="auto">跟隨系統</option><option value="on">開啟</option><option value="off">關閉</option></select></label>
+<details id="saves"><summary>探索存檔</summary>
+<p>記錄目前場景最後選用的落腳點。匯入會取代全塔共用存檔。</p>
+<div class="save-actions"><button id="record">記錄落腳點</button><button id="resume">回到落腳點</button>
+<button id="download">匯出存檔</button><button id="upload">匯入存檔</button></div>
+<input hidden type="file" id="slot" accept=".json"><output role="status" id="result"></output></details>
 <button id="photo">無 UI 拍照模式</button>
-<p>隱藏介面後可拖曳取景，使用裝置截圖。輕點畫面或按 Esc 恢復，按 P 可切換。</p>
-<button id="boost" aria-pressed="false">性能解放模式<span>關閉</span></button>
-<p>提高渲染解析度與遠景細節。幀率受裝置和瀏覽器限制，可能增加耗電與發熱。重新載入會恢復預設。</p>
+<p>步行或飛行時，靜止後自動累積 8 幀，完成後定格。拖曳重新取景，使用裝置截圖。輕點畫面或按 Esc 恢復，按 P 可切換。</p>
+<label>畫質預設<select id="preset"><option>Ⅰ　節能</option><option>Ⅱ　流暢</option><option selected>Ⅲ　標準</option><option>Ⅳ　極高</option><option>Ⅴ　極致</option></select></label>
+<label>幀率上限<select id="limit"></select></label>
+<button id="trace" aria-pressed="false">WebGPU 水面光追</button>
+<label>光追品質<select id="rayQuality"><option>節能 · 128</option><option selected>標準 · 256</option><option>精細 · 384</option><option>極致 · 512</option></select></label>
+<output id="rayStatus">關閉 · WebGL2</output>
+<button id="rayView">蘆灣取景 · 飛到湖面</button>
+<details><summary>進階畫質</summary><div id="fine"></div><button id="restore">還原本檔預設</button></details>
+<output id="actual"></output><output id="budget"></output>
+<p>極高與極致會增加耗電和發熱。幀率受螢幕與瀏覽器限制，重新載入回到標準。水面光效適用於步行和飛行。</p>
 </dialog>
 <dialog id="dest"><button id="close" aria-label="關閉">×</button><small>FLOOR 045</small><h2>選擇落腳點</h2><button id="variant" title="切換花槽村高度並重新載入"></button><div id="list"></div></dialog>
 <script type="module">
 import { launchLinkStartLogin } from '../../shared/link-start-login.js';
-if (location.hash !== '#map') {
-  await launchLinkStartLogin({ floorNumber: 45, floorTitle: '琉璃水都與千瀑花園', playerId: 'VISITOR' });
-}
+import {enter} from './interface.js';
+await enter(launchLinkStartLogin);
 await import('./world.js');
 </script>
 </body></html>

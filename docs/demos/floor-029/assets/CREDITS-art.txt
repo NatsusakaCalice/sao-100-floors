@@ -37,3 +37,6 @@
 動作捕捉的出處在 CREDITS-motion.txt。
 
 王戰原創管弦配樂《最後一渡》（Last Crossing），108 秒。使用 OpenAI Sound 生成，120 BPM，D 小調，法國號、弦樂、定音鼓與鋼片琴。由程式依階段重組與混音。
+
+16. v0.64.1-content.1：js/foe-forms.js 六個原創程序式完整蒙皮外形，沿用本層既有 wolf、crab、guard 骨架與動作；js/wildlife.js 四種程序式和平動物；js/throng.js 冬裝街坊遠景與近距本層居民底模。同項來源權利依既有 CC BY-SA 4.0／MIT；未加入新第三方 GLB 或貼圖。
+17. assets/music/antler.mp3、blue-gate.mp3、echo-wheel.mp3、glass-floe.mp3、rivet.mp3、saltlamp.mp3、sealed-hearth.mp3：本層原創程序合成曲目，音訊 CC BY-SA 4.0，AI 協助製作；未使用外部錄音或取樣。層主於 2027-01-02 明確允許本版雙授權釋出。

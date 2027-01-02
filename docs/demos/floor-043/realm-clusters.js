@@ -15,10 +15,12 @@ import { shore } from './lava-plan.js';
 import { basalt } from './habitats.js';
 import { clearway as railway } from './rail-plan.js';
 import { sprig } from './whitestone.js';
+import { clutter, swell } from './reach-plan.js';
+import { culled } from './bloom.js';
 
 // 山谷和海域沿途的可破壞物不依賴固定機位。每格最多一個穩定錨點。
 const width = 7.8;
-const searchRadius = 6;
+const searchRadius = Math.ceil(clutter.far / width);
 const capacity = (2 * searchRadius + 1) ** 2 * 5;
 const life = [41, 27, 48, 33, 44];
 function anchor(i, u, v) {
@@ -40,15 +42,17 @@ const branch = new T.CylinderGeometry(0.8, 1, 1, 7);
 const pebble = cobble(47, 3),
   clay = strata(4, true),
   // 算擋路範圍用的簡單形狀。
-  plain = new Map([[pebble, cobble(47, 1)]]);
+  rough = cobble(47, 1),
+  plain = new Map([[pebble, rough]]);
 const scale = [1.31, 0.87, 1.08, 0.84, 1.23];
-function nearby(i, x, r, visit) {
+function nearby(i, x, r, visit, far = 39) {
   const u = Math.floor(x / width),
-    v = Math.floor(r / width);
-  for (let a = u - searchRadius; a <= u + searchRadius; a++)
-    for (let b = v - searchRadius; b <= v + searchRadius; b++) {
+    v = Math.floor(r / width),
+    n = Math.ceil(far / width);
+  for (let a = u - n; a <= u + n; a++)
+    for (let b = v - n; b <= v + n; b++) {
       const p = anchor(i, a, b);
-      if (p && (x - p.x) ** 2 + (r - p.r) ** 2 < 39 ** 2) visit(p);
+      if (p && (x - p.x) ** 2 + (r - p.r) ** 2 < far ** 2) visit(p);
     }
 }
 export function clusterStream(parent) {
@@ -107,18 +111,26 @@ export function clusterStream(parent) {
     });
   }
   let then = 0;
-  function draw(i, x, r, reset) {
+  // 百公尺外才淡出，鏡頭背後的不畫。view 是鏡頭看得到的範圍。
+  function draw(i, x, r, reset, view) {
     const span = Math.min(0.1, Math.max(0, clock.value - then));
     then = clock.value;
     const changed =
-      i !== last || seed !== planting[i].seed || Math.hypot(lastX - x, lastR - r) > 4 || reset;
+      i !== last || seed !== planting[i].seed || Math.hypot(lastX - x, lastR - r) > clutter.step || reset;
     if (changed) {
       visible.length = 0;
       nearby(i, x, r, (p) => {
+        const dx = p.x - x,
+          dr = p.r - r,
+          ds = dx * dx + dr * dr;
         if (i === 4 && clearing(p.x, p.r)) return;
+        if (ds > 196 && view && culled(view, dx, dr, ds, 6)) return;
+        p.grow = swell(Math.sqrt(ds));
+        p.far = ds > clutter.plain ** 2;
+        if (p.grow < 0.02) return;
         p.y = realmFloor(i, p.x, p.r);
         visible.push(p);
-      });
+      }, clutter.far);
       if (seed !== planting[i].seed) forms.clear();
       seed = planting[i].seed;
       last = i;
@@ -135,7 +147,10 @@ export function clusterStream(parent) {
       else next = Math.min(next, end - 4);
     }
     for (const mesh of pieces.values()) mesh.count = 0;
+    // 遠處的石塊換成面數少的同一塊，位置和大小都一樣。
+    let distant = false;
     function add(geo, mat, color, x, y, z, sx, sy, sz, a, b = 0, f = 0) {
+      if (distant) geo = plain.get(geo) ?? geo;
       const id = geo.id + '-' + mat.id;
       if (!pieces.has(id)) {
         const mesh = new T.InstancedMesh(geo, mat, capacity);
@@ -157,6 +172,7 @@ export function clusterStream(parent) {
       mesh.setColorAt(k, c.set(color));
     }
     for (const p of visible) {
+      distant = p.far;
       const o = i === 1 && adrift.get(p.id);
       if (o) {
         // 剛碰到時漂得快，越來越慢。
@@ -176,9 +192,9 @@ export function clusterStream(parent) {
           : 0;
       if (remaining > 0 && (age < 0.52 || remaining < 4)) dirty = true;
       const a = (n & 255) * 0.061,
-        size = 0.69 + (0.73 * ((n >>> 16) & 255)) / 255;
+        size = (0.69 + (0.73 * ((n >>> 16) & 255)) / 255) * p.grow;
       const tag = i * 1e10 + id;
-      if (!f && (i === 0 || i > 2) && !forms.has(tag)) mold = Object.assign([], { floor: y });
+      if (!f && p.grow === 1 && (i === 0 || i > 2) && !forms.has(tag)) mold = Object.assign([], { floor: y });
       for (let j = 0; j < 3 + (n % 3); j++) {
         const b = a + j * 2.394,
           w = size * (0.55 + 0.39 * cos(b * 4) ** 2),
@@ -242,6 +258,7 @@ export function clusterStream(parent) {
         mold = null;
       }
     }
+    distant = false;
     // 熔岩岸邊堆著被推上來的碎石，一路沿著岸走。
     if (i === 3) {
       const u0 = Math.round(x / 2.3),

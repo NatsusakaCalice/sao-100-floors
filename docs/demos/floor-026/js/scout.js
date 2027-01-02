@@ -53,6 +53,7 @@ export async function createScout({ scene, camera, solid, day, speech, fine = tr
   function walkTo(p, dt, speed, facing) { // a few steps from one place to another by the door
     const dx = p.x - W.x, dz = p.z - W.z, d = hypot(dx, dz); if (W.sits > 0) { W.pace = 0; return false; }
     if (d < .06) { W.pace = 0; const off = turnTo(facing - W.facing); W.facing += off * min(1, dt * 7); return abs(off) < .12; }
+    const ex = you.x - W.x, ez = you.z - W.z, ahead = (ex * dx + ez * dz) / d; if (ahead > 0 && ahead < .78 && abs(ex * dz - ez * dx) / d < .5) { W.pace = 0; return false; } // you are standing just where they want to go: they wait
     W.facing += turnTo(atan2(dx, dz) - W.facing) * min(1, dt * 8); const go = min(d, dt * speed * clamp(d * 2.2, .35, 1)); W.x += dx / d * go; W.z += dz / d * go; W.pace = go / max(dt, .001); return false;
   }
   const steps = createStepper(W);

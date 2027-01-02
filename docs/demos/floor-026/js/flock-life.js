@@ -9,17 +9,18 @@ const ROOM = .42, YOURS = .30; // metres kept clear around each one, and around 
 
 /** solid: round things nobody can walk through, { x, z, r }. `own`: the one it doesn't stop. */
 export function createLife({ beasts, solid }) {
+  const guests = []; // others who walk about among them and keep their own hours: the dog
   let count = 0; const chance = () => hash(++count, 2611), between = (a, b) => a + (b - a) * chance();
   const still = solid.filter(s => !s.kind);
   const avoid = s => { if (!still.includes(s)) still.push(s); }, allow = s => { const i = still.indexOf(s); if (i >= 0) still.splice(i, 1); }; // holes come and go
   const open = (x, z, gap = ROOM + .1) => !still.some(s => hypot(s.x - x, s.z - z) < s.r + gap);
   const near = (b, dt) => { // things close enough to bump into; looked up again now and then
     if ((b.looks = (b.looks ?? 0) - dt) > 0) return b.around; b.looks = .5 + .2 * chance();
-    return b.around = still.filter(s => hypot(s.x - b.x, s.z - b.z) < s.r + 5 && !(s.bough && b.climbs !== undefined) && s.own !== b).concat(beasts.filter(o => o !== b && hypot(o.x - b.x, o.z - b.z) < 5));
+    return b.around = still.filter(s => hypot(s.x - b.x, s.z - b.z) < s.r + 5 && !(s.bough && b.climbs !== undefined) && s.own !== b).concat([...beasts, ...guests].filter(o => o !== b && hypot(o.x - b.x, o.z - b.z) < 5));
   };
-  /** You stand between it and its goal: a point beside you to walk to first, on the side its way already leans to if there is room. */
+  /** You stand between it and its goal: a point beside you to walk to first, on the side its way already leans to if there is room. Works for anything else in the way too, if it has an r. */
   function past(b, goal, you) {
-    const dx = you.x - b.x, dz = you.z - b.z, d = hypot(dx, dz), gx = goal.x - b.x, gz = goal.z - b.z, l = hypot(gx, gz), room = b.r + YOURS + .1; if (l < .01 || d > min(2 + goal.speed * 1.2, l + room)) return goal;
+    const dx = you.x - b.x, dz = you.z - b.z, d = hypot(dx, dz), gx = goal.x - b.x, gz = goal.z - b.z, l = hypot(gx, gz), room = b.r + (you.r ?? YOURS) + .1; if (l < .01 || d > min(2 + goal.speed * 1.2, l + room)) return goal;
     const ux = gx / l, uz = gz / l, along = dx * ux + dz * uz, off = dx * uz - dz * ux; if (along < 0 || abs(off) > room) return goal; // off: how far to one side of its line you are
     const beside = k => ({ x: you.x + uz * k * room * 1.1 + ux * .5, z: you.z - ux * k * room * 1.1 + uz * .5 }), k = abs(off) > .02 ? -Math.sign(off) : b.seed < .5 ? 1 : -1, here = beside(k), there = beside(-k);
     return open(here.x, here.z, .4) || !open(there.x, there.z, .4) ? here : there;
@@ -84,5 +85,5 @@ export function createLife({ beasts, solid }) {
     if ((b.snack -= dt) < 0 && b.kind === 'sheep') { b.wants = 'graze'; stir(b, dt, null, player); if (b.snack < -3.5) { b.snack = 25 + 50 * chance(); b.wants = 'stand'; } return 1; }
     b.wants = 'stand'; return stir(b, dt, goal, player);
   }
-  return { live, travel, stir, begin, open, avoid, allow, chance, between };
+  return { live, travel, stir, begin, open, avoid, allow, past, guests, chance, between };
 }

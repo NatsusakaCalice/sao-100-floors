@@ -33,16 +33,18 @@ export function createPlayer({ canvas, camera, solid, town, tall = [], still = {
   let load = null, top = 0; // the lamb on your shoulders: { what, time, busy: still picking it up, down: seconds since you began to put it down }; and how long ago you climbed out
   const follow = createFollowCamera({ distance: zoom, height: TALL, follow: 14, cast, capsules: tall });
   const stick = createStick(canvas), stop = () => { held.clear(); stick.still(); drag = null; canvas.classList.remove('dragging'); };
+  const sitsDown = () => !!rest?.swing && rest.time < 4.9; // the view is still on its way to your eyes: turning it now would put it straight into the bark
   const listen = [
     [window, 'keydown', e => { const k = KEYS[e.code]; if (on && !typing(e) && !e.isComposing && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey && onKey?.(e.code, k)) { e.preventDefault(); if (!k) return; } if (!on || !k || typing(e) || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return; held.add(k); e.preventDefault(); }],
     [window, 'keyup', e => { const k = KEYS[e.code]; if (k) held.delete(k); if (e.key === 'Meta') held.clear(); }], // a Mac never says that a key was let go while Cmd was down
     [window, 'blur', stop],
     [document, 'visibilitychange', () => document.hidden && stop()],
     [canvas, 'pointerdown', e => { if (!on || e.button > 0 || e.ctrlKey) return; if (!rest && !climb && stick.down(e)) { canvas.setPointerCapture(e.pointerId); canvas.focus({ preventScroll: true }); return; } if (drag) return; drag = { id: e.pointerId, x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); canvas.classList.add('dragging'); canvas.focus({ preventScroll: true }); }],
-    [canvas, 'pointermove', e => { if (stick.move(e)) return; if (!drag || drag.id !== e.pointerId) return; if (e.pointerType === 'mouse' && !e.buttons) { drag = null; canvas.classList.remove('dragging'); return; } yaw -= (e.clientX - drag.x) * .0045; pitch = clamp(pitch + (e.clientY - drag.y) * .0035, rest ? -1.3 : -.42, 1.1); if (rest?.swing) { rest.swing = null; rest.eyes = true; } if (tug) tug.swing = null; if (climb) climb.swing = null; if (load) load.swing = null; if (regard) regard.swing = 0; drag.x = e.clientX; drag.y = e.clientY; }],
+    [canvas, 'pointermove', e => { if (stick.move(e)) return; if (!drag || drag.id !== e.pointerId) return; if (e.pointerType === 'mouse' && !e.buttons) { drag = null; canvas.classList.remove('dragging'); return; } if (sitsDown()) { drag.x = e.clientX; drag.y = e.clientY; return; } yaw -= (e.clientX - drag.x) * .0045; pitch = clamp(pitch + (e.clientY - drag.y) * .0035, rest ? -1.3 : -.42, 1.1); if (rest?.swing) { rest.swing = null; rest.eyes = true; } if (tug) tug.swing = null; if (climb) climb.swing = null; if (load) load.swing = null; if (regard) regard.swing = 0; drag.x = e.clientX; drag.y = e.clientY; }],
     [canvas, 'pointerup', e => { if (stick.up(e) || drag?.id !== e.pointerId) return; drag = null; canvas.classList.remove('dragging'); }],
     [canvas, 'pointercancel', e => { if (stick.up(e) || drag?.id !== e.pointerId) return; drag = null; canvas.classList.remove('dragging'); }],
-    [canvas, 'wheel', e => { if (!on) return; e.preventDefault(); closer = null; if (rest) { // sitting, the wheel steps back out of your own eyes, and in again
+    [canvas, 'contextmenu', e => e.preventDefault()], // while its menu is open, a browser doesn't say that a key was let go
+    [canvas, 'wheel', e => { if (!on) return; e.preventDefault(); if (sitsDown()) return; closer = null; if (rest) { // sitting, the wheel steps back out of your own eyes, and in again
       rest.swing = null; if (rest.eyes && e.deltaY > 0) { rest.eyes = false; want = Math.max(want, 4.6); return; } if (e.deltaY < 0 && want < 2.7) { rest.eyes = true; return; }
     }
       want = clamp(want * Math.exp(e.deltaY * .0012), 2.4, 11); }, { passive: false }],
@@ -75,6 +77,7 @@ export function createPlayer({ canvas, camera, solid, town, tall = [], still = {
       reach = mix(mix(swing.from, 1.0, smooth(t, .08, .50)), .04, smooth(t, .48, .72));
       if (t >= 1) { rest.swing = null; rest.eyes = true; if (still.matches) follow.reset(); }
     }
+    if (rest.up && rest.back.pitch < -.42) pitch = Math.max(pitch, mix(rest.back.pitch, -.42, near)); // if you were looking up at the blossom, the view comes down with you as you stand
     low = down; animate(dt, { speed: 0, walkPhase: phase, time, turnBank: 0, grounded: true });
     zoom = mix(zoom, want, 1 - Math.exp(-dt * 8)); follow.setOptions({ distance: reach || zoom, height: mix(TALL, EYES, low) });
     // The view sits where your eyes are, a little out from the bark.
@@ -223,12 +226,12 @@ export function createPlayer({ canvas, camera, solid, town, tall = [], still = {
     },
     /** How hard you are pulling him, 0 to 1; or -1 when you aren't holding him at all. */
     get pulling() { return tug ? tug.strain : -1; }, letGo() { if (!tug) return; const since = tug.time - tug.path.seconds; if (since < .2) giveUp(); else tug.end = Math.min(tug.end, since); },
-    body, at, follow, stop,
-    /** Turn to someone at (x, z), and let the view show them beside you. down: how far the view looks down, for something small. clear: someone who shouldn't be in the way of it. */
-    face(x, z, down = null, clear = null) {
+    body, at, follow, stop, /** Still getting your breath back after a fall? */ get dazed() { return dazed > .25; },
+    /** Turn to someone at (x, z), and let the view show them beside you. down: how far the view looks down, for something small. clear: someone who shouldn't be in the way of it. shows(eye): can they be seen from there? */
+    face(x, z, down = null, clear = null, shows = () => true) {
       if (rest || drop || climb || tug) return; const to = Math.atan2(x - at.x, z - at.z), off = Math.atan2(Math.sin(yaw + Math.PI - to), Math.cos(yaw + Math.PI - to)), far = Math.max(1, Math.hypot(x - at.x, z - at.z)), beside = Math.min(.20, Math.atan(Math.tan(VIEW * Math.PI / 360) * camera.aspect) * .60), side = Math.min(.95, beside + Math.asin(Math.min(.95, zoom * Math.sin(beside) / far))); // beside: how far from the middle of the picture they should be, less on a narrow screen
       if (clear) { // from whichever side they aren't between you and the view
-        const room = s => { const a = to + Math.PI + s, k = clamp((clear.x - at.x) * Math.sin(a) + (clear.z - at.z) * Math.cos(a), 0, want + .5); return Math.hypot(at.x + Math.sin(a) * k - clear.x, at.z + Math.cos(a) * k - clear.z); }, sides = [side, -side, side * .5, -side * .5], best = sides.find(s => room(s) > .9) ?? sides.sort((p, q) => room(q) - room(p))[0];
+        const room = s => { const a = to + Math.PI + s, k = clamp((clear.x - at.x) * Math.sin(a) + (clear.z - at.z) * Math.cos(a), 0, want + .5); return Math.hypot(at.x + Math.sin(a) * k - clear.x, at.z + Math.cos(a) * k - clear.z); }, sides = [side, -side, side * .5, -side * .5], seen = s => shows(new THREE.Vector3(at.x + Math.sin(to + Math.PI + s) * want, at.y + TALL + Math.sin(down ?? pitch) * want, at.z + Math.cos(to + Math.PI + s) * want)), free = sides.filter(s => room(s) > .9), best = free.find(seen) ?? free[0] ?? sides.sort((p, q) => room(q) - room(p))[0];
         regard = { to, time: 0, yaw, swing: Math.atan2(Math.sin(to + Math.PI + best - yaw), Math.cos(to + Math.PI + best - yaw)), pitch, down }; return;
       }
       regard = { to, time: 0, yaw, swing: Math.abs(off) < side || down !== null ? (off < 0 ? -side : side) - off : 0, pitch, down };
@@ -252,7 +255,7 @@ export function createPlayer({ canvas, camera, solid, town, tall = [], still = {
     },
     rise() {
       if (!rest || rest.up) return;
-      rest.up = 1e-3; rest.back = { x: at.x, z: at.z, heading, low }; rest.swing = null; avatar?.setEmote(null, { fadeIn: .45 });
+      rest.up = 1e-3; rest.back = { x: at.x, z: at.z, heading, low, pitch }; rest.swing = null; avatar?.setEmote(null, { fadeIn: .45 });
     },
     update(dt, time) {
       if (rest) return settle(dt, time);

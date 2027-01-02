@@ -2,7 +2,7 @@
 export const R=2800, eye=1.62, cell=20, roofY=900;
 export const places=[
  // name, waypoint x,z, initial yaw, land use
- ['轉移門廣場',550,-1250,2.73,'澄階上城 · 安全區'],
+ ['轉移門廣場',550,-1250,2.73,'澄階上城 · 安全圈'],
  ['穹頂市場',550,-1360,0,'玻璃穹頂與中央商街'],
  ['研磨工坊',850,-1150,0,'東岸工藝街'],
  ['千瀑花園',-350,-630,.15,'下園 · 三層八渠與花階步道'],
@@ -642,55 +642,184 @@ function axis(e){
   point:(s,t=0)=>[x+s*dx-t*dz,z+s*dz+t*dx]};
 }
 export const basins=lakes.map(([x,z,w,d],i)=>({x,z,w,d,y:[399.04,9.04,9.04,19.04,214.04][i]}));
+// A weir owns the entire transverse section. Clear the swept road width
+// before deriving bridge elevations, never shift an already-built mesh.
+// The millrace is the channel itself. Stations are measured from its head.
+const millRace=branches.find(([x,z])=>x===600&&z===-574);
+const spillBarriers=roads;
+export const jetRun=(run,u)=>run*(1-.7*u*u);
+export function planSpills(a,cuts,network=spillBarriers){
+ const near=network.filter(r=>!isRidge(r)&&nearest(a.x,a.z,r)<a.L+(r[4]+a.width)/2+4);
+ const clear=s=>!hits(...a.point(s),near,a.width/2+1);
+ for(let i=1;i<cuts.length;i++){
+  const row=cuts[i],head=cuts[i-1],end=cuts[i+1]?.s??a.L;
+  const drop=head.y-row.y;
+  if(drop<.4)continue;
+  const gap=Math.max(3,a.width*.55);
+  if(!clear(row.s)){
+   // Prefer a downstream shift. Do not move into a confluence or over
+   // another lip. A constrained reach keeps a flush vertical weir.
+   search:for(let k=1;k<=Math.min(32,a.width*2);k++)for(const s of [row.s+k,row.s-k]){
+    if(s<head.s+gap||s>end-gap||!clear(s))continue;
+    if(Math.abs(ground(...a.point(s))-head.y)>drop+2)continue;
+    row.s=s;break search;
+   }
+  }
+ }
+ // On built reaches move the drop upstream before the lower bank falls
+ // below the crest. Keep the junction collars and the full bridge clearance.
+ if(a.lined){
+  for(let i=1;i<cuts.length;i++){
+   const row=cuts[i],head=cuts[i-1];
+   const gap=Math.max(5,a.width*.56);
+   const start=Math.max(gap,head.s+gap,row.s-Math.min(24,a.width));
+   const reach=Math.min(a.width*.72,(head.y-row.y)*.49+.8);
+   let best=lowBank(a,row.s+reach);
+   for(let s=row.s-1;s>=start&&best<head.y-.25;s--){
+    if(!clear(s)||!clear(s+reach))continue;
+    const y=lowBank(a,s+reach);
+    if(y>best){best=y;row.s=s}
+   }
+  }
+ }
+ // Only size jets once all neighbouring crests have settled.
+ for(let i=1;i<cuts.length;i++){
+  const row=cuts[i],end=cuts[i+1]?.s??a.L,drop=cuts[i-1].y-row.y;
+  if(drop<.4)continue;
+  let run=0;
+  const limit=Math.min((end-row.s)*.72,drop*.49+.8,a.width*.72);
+  while(run+.5<=limit&&clear(row.s+run)&&clear(row.s+run+.5))run+=.5;
+  row.run=run;
+ }
+}
+// Open valley reaches between the two built-up terraces. Keep the
+// surveyed envelope for drainage, bridge spans and conservative collision.
+const valley=new Map();
+function lowBank(a,s){
+ return Math.min(...[-.5,0,.5].map(t=>ground(...a.point(s,t*a.width))));
+}
+for(const e of [...trunks,...branches]){
+ const a=axis(e),[x,z,u,v,w]=e;
+ if(z< -555||v>850||a.L<75||x===80&&u===80)continue;
+ const key=[x,z].join(),out=[u,v].join();
+ const near=spillBarriers.filter(r=>!isRidge(r)&&nearest(x,z,r)<a.L+(r[4]+w)/2+4);
+ const free=s=>!hits(...a.point(s),near,w/2+1.5);
+ const buffer=w*.56+1;
+ const slots=[];
+ for(let s=Math.ceil(buffer);s<a.L-buffer;s++)if(free(s))slots.push(s);
+ if(!slots.length)continue;
+ valley.set(e,slots);
+ // The downstream junction can be wider than the next channel. Include
+ // both end banks, retaining the common lake datum at basin entrances.
+ if(!basins.some(b=>((u-b.x)/b.w)**2+((v-b.z)/b.d)**2<=1)){
+  datum.set(out,Math.min(datum.get(out),lowBank(a,a.L)-.2));
+ }
+ const tail=datum.get(out);
+ // Set the shared confluence before planning incoming reaches. If a
+ // bridge blocks the first drop, lower the pool through the entire span.
+ if(datum.get(key)>tail){
+  let ceiling=datum.get(key);
+  for(let s=0;s<=slots[0];s++)ceiling=Math.min(ceiling,lowBank(a,s)-.55);
+  datum.set(key,Math.max(tail,ceiling));
+ }
+}
+function valleyPools(a,slots,head,tail){
+ const rows=[{s:0,y:head}],w=a.width;
+ if(head===tail)return rows;
+ // Choose lips on changes of grade. Longer undisturbed pools on gentle
+ // ground, irregular rock steps on steep ground. Only survey the banks
+ // at planning time. The rendered pool is one horizontal plane.
+ let last=-Infinity;
+ const lips=[];
+ for(const s of slots){
+  if(s-last<Math.max(12,w*.51))continue;
+  if(!lips.length||lowBank(a,last)-lowBank(a,s)>6.6+3.55*Math.sin(lips.length*2.43+a.z)){
+   lips.push(s);last=s;
+  }
+ }
+ for(let i=0;i<lips.length;i++){
+  const end=lips[i+1]??a.L;
+  let y=rows.at(-1).y;
+  for(let s=lips[i];s<=end;s++)y=Math.min(y,lowBank(a,s)-.55);
+  y=i===lips.length-1?tail:Math.max(tail,y);
+  if(y<rows.at(-1).y)rows.push({s:lips[i],y});
+ }
+
+ return rows;
+}
 export const channels=new Map();
 for(const e of [...trunks,...branches]){
  const a=axis(e),[x,z,u,v,w]=e;
  const head=datum.get(x+','+z),tail=datum.get(u+','+v);
- const cuts=[{s:0,y:head}];
+ a.valley=valley.has(e);
+ const cuts=a.valley?valleyPools(a,valley.get(e),head,tail):[{s:0,y:head}];
  // Keep the full width of each confluence at one datum. Place weirs between mouths.
  const fall=head-tail,margin=Math.min(a.L*.36,w*.56+1);
  // Surveyed knickpoints. The lower floodplain and the lake inlet have
  // already bottomed out well before the downstream graph node.
  const stations={
-  '480,-310':[[23,53],[54,41],[99,tail]],
   '692,850':[[21,12.4],[68,tail]],
+  '140,-225':[[20,tail]], // Align the crest with the gallery cut.
   '180,-225':[[14,tail]],
   '-560,-1110':[[11,head-fall*.37],[55,head-fall*.70],[88,tail]],
-  '-560,-980':[[24,head-fall*.47],[87,tail]],
-  '510,-480':u===480?[[29,96],[64,81],[112,tail]]:[[17,96],[66,84],[139,66],[210,51],[299,tail]],
-  '680,-555':[[19,115],[72,99],[149,85],[222,72],[272,tail]]
+  '-560,-980':[[24,head-fall*.47],[87,tail]]
  }[x+','+z];
  const n=Math.min(Math.ceil(fall/(gorgeEdges.has(e)?3.5:9)),Math.max(1,Math.floor((a.L-2*margin)/18)));
- if(stations){
-  for(const [s,y] of stations)cuts.push({s,y});
- }else if(x===-120&&z===2640){
-  cuts.push({s:50,y:tail});
- }else if(x===-160&&z===-970&&u===-180){
-  for(let j=1;j<=5;j++)cuts.push({s:11*j,y:head-fall*j/5});
- }else if(x===-810&&z===825&&u===-810){
-  for(let j=1;j<=4;j++)cuts.push({s:80+j*28,y:head-fall*j/4});
- }else if(x===612&&z===-618){
-  // Divert below the sluice approach before passing beneath the east court.
-  for(let j=1;j<=3;j++)cuts.push({s:j*7,y:head-fall*j/3});
- }else if(x===-180&&z===-720){
-  // The low garden bridge follows the last plunge, not the upstream basin.
-  for(let j=1;j<=5;j++)cuts.push({s:j*10,y:head-fall*j/5});
- }else if(x===-240&&z===-900){
-  for(let j=1;j<=5;j++)cuts.push({s:6*j,y:head-fall*j/5});
- }else if(spillways.includes(x)&&x===u&&z>=-820&&v<=-600){
-  for(let i=0;i<drops.length;i++){
-   const lip=drops[i]+20;
-   if(lip>z&&lip<v)cuts.push({s:lip-z,y:levels[i+1]-freeboard});
+ if(!a.valley)legacyProfile();
+ function legacyProfile(){
+  if(stations){
+   for(const [s,y] of stations)cuts.push({s,y});
+  }else if(x===-120&&z===2640){
+   cuts.push({s:50,y:tail});
+  }else if(x===-160&&z===-970&&u===-180){
+   for(let j=1;j<=5;j++)cuts.push({s:11*j,y:head-fall*j/5});
+  }else if(x===-810&&z===825&&u===-810){
+   for(let j=1;j<=4;j++)cuts.push({s:80+j*28,y:head-fall*j/4});
+  }else if(x===612&&z===-618){
+   // Divert below the sluice approach before passing beneath the east court.
+   for(let j=1;j<=3;j++)cuts.push({s:j*7,y:head-fall*j/3});
+  }else if(x===-180&&z===-720){
+   // The low garden bridge follows the last plunge, not the upstream basin.
+   for(let j=1;j<=5;j++)cuts.push({s:j*10,y:head-fall*j/5});
+  }else if(x===-240&&z===-900){
+   for(let j=1;j<=5;j++)cuts.push({s:6*j,y:head-fall*j/5});
+  }else if(spillways.includes(x)&&x===u&&z>=-820&&v<=-600){
+   for(let i=0;i<drops.length;i++){
+    const lip=drops[i]+20;
+    if(lip>z&&lip<v)cuts.push({s:lip-z,y:levels[i+1]-freeboard});
+   }
+   if(tail<cuts.at(-1).y-.01)cuts.push({s:a.L-11,y:tail});
+  }else for(let i=1;i<=n;i++){
+   const shift=gorgeEdges.has(e)?0:.16*Math.sin(x+z+i*4)-.22;
+   const s=margin+(a.L-2*margin)*(i-.5+shift)/n;
+   cuts.push({s,y:i===n?tail:head-fall*i/n});
   }
-  if(tail<cuts.at(-1).y-.01)cuts.push({s:a.L-11,y:tail});
- }else for(let i=1;i<=n;i++){
-  const shift=gorgeEdges.has(e)?0:.16*Math.sin(x+z+i*4)-.22;
-  const s=margin+(a.L-2*margin)*(i-.5+shift)/n;
-  cuts.push({s,y:i===n?tail:head-fall*i/n});
  }
+ a.lined=!a.valley&&!gorgeEdges.has(e)&&z>=-1420&&z<=-550&&w>=12&&e!==millRace&&x!==612;
+ if(e===millRace)cuts[1].s=17.5;
+ if(!gorgeEdges.has(e)&&z<=2600)planSpills(a,cuts);
  a.cuts=cuts;
  a.level=s=>cuts.findLast(p=>p.s<=s)?.y??head;
  channels.set(e,a);
+}
+// Carry the upper coping past the full nappe, then return to tailwater.
+// Splitting at exact chainages avoids sampling a long block across a drop.
+export function bankProfile(a){
+ const rows=[];
+ for(const [i,cut] of a.cuts.entries()){
+  const end=a.cuts[i+1]?.s??a.L;
+  const lip=i?Math.min(end,cut.s+(cut.run||0)+.35):0;
+  if(lip>cut.s)rows.push({l:cut.s,r:lip,y:a.cuts[i-1].y+.72});
+  if(end>lip)rows.push({l:lip,r:end,y:cut.y+.72});
+ }
+ return rows;
+}
+export const sluice=channels.get(millRace);
+export const crest=sluice.cuts[1];
+export const galleryStation=crest.s-2.7;
+export function millDeck(x,z){
+ const t=(z-sluice.z)*sluice.dx-(x-sluice.x)*sluice.dz;
+ return Math.abs(sluice.at(x,z)-galleryStation)<=1.12&&t>=-2.9&&t<=9;
 }
 export function waterLevelAt(x,z){
  for(const b of basins)if(((x-b.x)/b.w)**2+((z-b.z)/b.d)**2<=1)return b.y;
@@ -836,7 +965,9 @@ function buildRoad(a){
   const h=node?.h??bed(a.L);
   // Follow long undulations only along the walking axis, between reservations.
   const overall=Math.abs(h-y)/Math.max(.001,p.l-start);
-  const n=overall>.18?1:Math.ceil((p.l-start)/38);
+  // On long valley approaches, distribute flights along the hillside.
+  // A single centred flight otherwise creates two tall artificial levees.
+  const n=overall>.18&&(overall>.30||p.l-start<100)?1:Math.ceil((p.l-start)/38);
   for(let i=0;i<n;i++){
    const l=start+(p.l-start)*i/n,r=start+(p.l-start)*(i+1)/n;
    const grade=Math.max(.31,Math.abs(h-y)/(p.l-l));
@@ -885,7 +1016,31 @@ export function gardenFloor(x,z){
 // Walk decks use the same metre profiles as the built masonry. The roof
 // remains part of the mountain for flying and the atlas.
 export const hallX=68,axisZ=-234;
-export const galleryY=x=>37.5+(8/48)*Math.floor(clamp(x-130,0,48));
+// The gallery, dry portal and landing are half-open neighbouring runs.
+export const entrance={join:177,ramp:194,end:200,width:6.25};
+export const courtBed=131.8;
+
+export const footprints=[
+ [592.5,-569,597.5,-552],[580,-575.5,597.5,-569],
+ [entrance.join,axisZ-entrance.width/2,entrance.end,axisZ+entrance.width/2],
+ [-875,1546.1,-854,1553.9],[504,-1443,596,-1231]
+];
+export function galleryY(x){
+ const {ramp,end}=entrance;
+ if(x<ramp)return 37.5+(8/48)*Math.floor(clamp(x-130,0,48));
+ const finish=roadBed(end,axisZ);
+ const count=Math.ceil(Math.abs(45.5-finish)/.18);
+ if(!count)return finish;
+ const step=Math.floor(clamp((x-ramp)*count/(end-ramp),0,count-1))+1;
+ return 45.5+(finish-45.5)*step/count;
+}
+export function entranceSlabs(){
+ const {join,ramp,end}=entrance;
+ const count=Math.max(1,Math.ceil(Math.abs(45.5-roadBed(end,axisZ))/.18));
+ const edges=Array.from({length:ramp-join},(_,i)=>join+i);
+ for(let i=0;i<=count;i++)edges.push(ramp+(end-ramp)*i/count);
+ return edges.slice(1).map((r,i)=>({x:(edges[i]+r)/2,w:r-edges[i],y:galleryY((edges[i]+r)/2)}));
+}
 export const hallY=r=>37.5-.16*Math.floor(clamp((22-r)*15/7,0,15));
 export const pierY=x=>11.22-.18*Math.floor(clamp((x+864)*2,0,3));
 export const gaugeY=roadBed(-810,1260);
@@ -894,7 +1049,7 @@ export const courtSteps=[];
 for(let i=0;i<30;i++)courtSteps.push({z:-554-i*.32-(i>=15?3.4:0),y:127.16+i*(4.64/30)});
 export function courtY(z){
  const i=courtSteps.findLastIndex(p=>z<=p.z);
- return i<0?127.16:z<=-567?131.8:courtSteps[i].y;
+ return i<0?127.16:z<=-567?courtBed:courtSteps[i].y;
 }
 export function worksFloor(x,z){
  if(z< -1595){
@@ -903,10 +1058,10 @@ export function worksFloor(x,z){
  }
  const v=Math.abs(z-axisZ),r=Math.hypot(x-hallX,v);
  if(x>=592.5&&x<=597.5&&z<=-552&&z> -569)return courtY(z);
- if(x>=580&&x<=597.5&&z<=-569&&z>=-575.5)return 131.8;
+ if(x>=580&&x<=597.5&&z<=-569&&z>=-575.5)return courtBed;
+ if(millDeck(x,z))return courtBed;
  if(r<29.25)return hallY(r);
- if(x>=96&&x<=200&&v<(x>=106&&x<=126?8.4:x<177?5.28:2.65)){
-  if(x>194)return 45.5+(ground(200,z)+.52-45.5)*(x-194)/6;
+ if(x>=96&&x<=entrance.end&&v<(x>=106&&x<=126?8.4:x<entrance.join?5.28:2.65)){
   return galleryY(x);
  }
  if(z>=1260&&z<=1270&&Math.abs(x+821)<1.38)return gaugeY;

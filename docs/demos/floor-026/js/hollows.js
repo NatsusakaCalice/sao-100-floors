@@ -8,6 +8,7 @@ import { landAt, pits, mix, smooth, hash, roll, flockTrail, southPath, northPath
 import { landUniforms } from './ground.js';
 
 const { hypot, sin, cos, atan2, min, max, PI } = Math;
+const SIGHT = 130; // metres: nearer than this, no hole is filled or dug while you are there
 export const MOST = 5, WARNING = 20, CRACK = 3;
 export const LAMB_HOLE = { x: 300, z: -20, r: 7.2 }; // where the lost lamb is, until somebody has brought it back
 const ZONE = { x: 400, z: -60, r: 320 }, TREE_SAFE = 80, ROOT_REACH = 1.7; // metres
@@ -52,9 +53,9 @@ export function createHollows({ route, life, rocks, draw, faller }) { // faller:
     if (s.open) return; s.open = true; s.block = { x: s.x, z: s.z, r: s.r * 1.12, own: s.lamb ? faller : null }; life.avoid(s.block); if (!pits.includes(s)) pits.push(s);
     if (!quietly) heard.push({ name: 'ground-falls', at: s });
   }
-  function reset(minute) { // the morning after, every hole has been filled again
+  function reset(minute, at = null) { // the morning after, every hole has been filled again
     for (const s of spots) { life.allow(s.block); } pits.length = 0; choose();
-    for (const s of spots) if (s.lamb ? lambDown : s.stop && minute > s.due + .5) { s.t = 999; open(s, true); }
+    for (const s of spots) if (s.lamb ? lambDown : s.stop && minute > s.due + .5 && !(at && hypot(at.x - s.x, at.z - s.z) < SIGHT)) { s.t = 999; open(s, true); }
   }
 
   function begins(s, { player, minute, head, resting }) { // does it start now?
@@ -69,8 +70,8 @@ export function createHollows({ route, life, rocks, draw, faller }) { // faller:
   }
   function update(dt, { player, minute, head, resting }) {
     const jumped = last === null || Math.abs(minute - last) > .6 && !(minute < 1 && last > 119);
-    if (jumped) reset(minute); else if (minute < last - 60) morning = true; last = minute;
-    if (morning && !player.hole && !player.falling && player.climbing < 0 && !lambDown) { morning = false; days++; reset(minute); } // nobody fills a hole with you in it, or the lamb
+    if (jumped) reset(minute, player.at); else if (minute < last - 60) morning = true; last = minute;
+    if (morning && !player.hole && !player.falling && player.climbing < 0 && !lambDown && !spots.some(s => s.open && hypot(player.at.x - s.x, player.at.z - s.z) < SIGHT)) { morning = false; days++; reset(minute, player.at); } // nobody fills a hole with you in it or near it, or the lamb
     shake = 0;
     for (const s of spots) {
       if (s.t === null) { const start = begins(s, { player, minute, head, resting }); if (start) { s.t = start; if (start < -CRACK) heard.push({ name: 'birds-fly-up', at: s }); } else continue; }
@@ -85,7 +86,7 @@ export function createHollows({ route, life, rocks, draw, faller }) { // faller:
     const order = [...spots].sort((a, b) => hypot(a.x - player.at.x, a.z - player.at.z) - hypot(b.x - player.at.x, b.z - player.at.z));
     for (let i = 0; i < 2; i++) { const s = order[i]; if (!s) continue; landUniforms.uPitNear.value[i].copy(landUniforms.uPits.value[s.id]); landUniforms.uPitNearMore.value[i].copy(landUniforms.uPitMore.value[s.id]); }
   }
-  const active = () => spots.find(s => s.t !== null && s.t < 60 && s.t > -WARNING - 1);
+  const active = () => spots.filter(s => s.t !== null && s.t < 60 && s.t > -WARNING - 1).sort((a, b) => a.t - b.t)[0]; // the newest, if two are close together
   return {
     update, heard, choose, reset, get lambSpot() { return spots.find(s => s.lamb) ?? null; }, set lambDown(v) { lambDown = v; }, /** No hole for the lamb on the mornings to come. */ set forLamb(v) { forLamb = v; }, get spots() { return spots; }, get shake() { return shake; }, get days() { return days; },
     /** The one that is about to fall, or has just fallen. */

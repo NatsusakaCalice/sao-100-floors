@@ -74,7 +74,7 @@ body:has(.f027v-map.open) #prompt,body:has(.f027v-map.open) #hudLeft{opacity:0;p
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 /* The shared boss bar carries the HP and phase notches; the older stacked bars step aside while it shows. */
 body:has(#f027SharedBossBar.on) .f027v-bossbars{display:none}
-body:has(#f027SharedBossBar.on) #bossWrap{display:none!important}
+body:has(#f027SharedBossBar) #bossWrap{display:none!important}
 #f027SharedBossBar{z-index:35;--boss-left:300px;--boss-right:250px}
 @media (max-width:900px),(pointer:coarse){#f027SharedBossBar{--boss-left:190px;--boss-right:110px;--boss-top:68px}}
 </style>

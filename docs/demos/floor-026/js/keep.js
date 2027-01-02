@@ -12,7 +12,7 @@ export function createKeep({ readOnly = false, blind = false, onTrouble } = {}) 
   async function write(state) {
     if (readOnly) return true; if (!session) return false;
     const put = w => { w.setFlag(BACK, true); if (state.name !== null) w.setFlag(NAME, state.name); };
-    let done = await session.patch(put); if (!done.ok && done.status === 'replaced') { await session.load(); done = await session.patch(put); } // another tab has begun a new save
+    let done = await session.patch(put); if (!done.ok && done.reason === 'replaced') { await session.load(); done = await session.patch(put); } // another tab has begun a new save
     return done.ok && done.persistent !== false;
   }
   return {

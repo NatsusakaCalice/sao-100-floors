@@ -1,7 +1,7 @@
 import { clusterStream } from './realm-clusters.js';
 import { T, group } from './kit.js';
 import { step, tower } from './layout.js';
-import { worlds, region, local, worldPoint, spacing, profiles, plant, starts } from './realm-plan.js';
+import { worlds, region, local, worldPoint, spacing, profiles, plant, planting, starts } from './realm-plan.js';
 import {
   patches,
   slots,
@@ -12,12 +12,15 @@ import {
   strikeWorld,
   durations,
 } from './field-events.js';
-import { windowOf, culled, fieldEye, layer, material, setMark, footing, understudy } from './bloom.js';
+import { windowOf, culled, realmEye, layer, material, setMark, setReach, footing, understudy } from './bloom.js';
+import { createSward } from './sward.js';
+import { reach } from './reach-plan.js';
+import { room } from './barren.js';
+import { hash } from './field-plan.js';
 import { breeze } from './field-wind.js';
 import { climateBand } from './realm-air.js';
-import { bridgeAt, sparse } from './quarry-plan.js';
+import { bridgeAt } from './quarry-plan.js';
 import { realmFloor } from './wild.js';
-import { shore } from './lava-plan.js';
 export function floorAt(id, p) {
   const i = worlds.indexOf(id);
   if (i < 0) return footing(id, p);
@@ -42,14 +45,17 @@ export function arrive(i, camera, pivot, spot = starts[i]) {
 }
 export function realmScenes(scene, landforms) {
   const root = group(scene),
-    fx = climateBand(root),
+    // 風沙和落葉只在跨出城門以後才有。
+    air = group(root),
+    fx = climateBand(air),
     clusters = clusterStream(root);
-  const batches = [layer(0, 9600), layer(1, 4800), layer(2, 920), layer(3, 296)];
+  const batches = [layer(0, 38000), layer(1, 5600), layer(2, 1100), layer(3, 340)];
   const mats = new Map(),
-    visible = new Map(),
-    tiles = new Map();
+    visible = new Map();
   const latest = worlds.map(() => null);
-  let cone;
+  let cone,
+    peeked = false,
+    ripe = false;
   let index = -1,
     stamp = -1,
     ox,
@@ -57,80 +63,65 @@ export function realmScenes(scene, landforms) {
     quality,
     builds = 0;
   const stats = {};
-  function tile(i, u, v) {
-    const id = u * 32768 + v;
-    if (tiles.has(id)) return tiles.get(id);
-    const cells = [];
-    for (let a = u * 16; a < u * 16 + 16; a++)
-      for (let d = v * 16; d < v * 16 + 16; d++) {
-        const p = {};
-        if (!plant(i, a, d, p)) continue;
-        // 石台和運石道上只剩縫裡長得出花。
-        if (i === 4 && sparse(p.x, p.r, ((p.gene >>> 18) & 255) / 255)) continue;
-        // 花不長在熔岩裡，岸邊太燙的地方也沒有。
-        if (i === 3 && shore(p.x, p.r) < 1.1) continue;
-        const h = realmFloor(i, p.x, p.r);
-        p.h = h;
-        const axis = (n) => T.MathUtils.clamp(Math.round(n * 96 + 128), 0, 255);
-        p.gradient =
-          i === 1
-            ? 32896
-            : axis((realmFloor(i, p.x + 0.45, p.r) - h) / 0.45) +
-              256 * axis((realmFloor(i, p.x, p.r - 0.45) - h) / 0.45);
-        cells.push(p);
-      }
-    if (tiles.size >= 184) tiles.delete(tiles.keys().next().value);
-    tiles.set(id, cells);
-    return cells;
-  }
+  const q = {};
+  const sward = createSward({
+    size: 16,
+    pitch: spacing,
+    rank: (i, u, v) => (hash(v, u, planting[i].seed + 29) >>> 16) & 255,
+    make(i, u, v) {
+      if (!plant(i, u, v, q)) return null;
+      // 路面、石台、軌道和熔岩邊不長花，越靠近越疏。
+      if (((q.gene >>> 18) & 63) / 64 >= room(i, q.x, q.r)) return null;
+      const h = realmFloor(i, q.x, q.r),
+        a = i === 1 ? 0 : (realmFloor(i, q.x + 0.45, q.r) - h) / 0.45,
+        b = i === 1 ? 0 : (realmFloor(i, q.x, q.r - 0.45) - h) / 0.45;
+      // 坡越陡越疏，岩壁上站不住。
+      if (((q.gene >>> 12) & 15) / 16 < (Math.hypot(a, b) - 0.5) / 0.45) return null;
+      const axis = (n) => T.MathUtils.clamp(Math.round(n * 96 + 128), 0, 255);
+      return { id: q.id, x: q.x, r: q.r, gene: q.gene, size: q.size, tone: q.tone, h, gradient: axis(a) + 256 * axis(b) };
+    },
+  });
   function rebuild(i, x, r, budget) {
     visible.clear();
     ox = x;
     or = r;
     builds++;
     for (const b of batches) b.n = 0;
-    const a = Math.floor(x / (spacing * 16)),
-      d = Math.floor(r / (spacing * 16)),
-      n = budget < 0.75 ? 4 : 6;
-    const far = budget < 0.75 ? 15 : 22;
-    for (let u = a - n; u <= a + n; u++)
-      for (let v = d - n; v <= d + n; v++) {
-        if ((u - a) ** 2 + (v - d) ** 2 > (n + 0.4) ** 2) continue;
-        for (const p of tile(i, u, v)) {
-          const ds = (p.x - x) ** 2 + (p.r - r) ** 2,
-            g = p.gene,
-            coin = ((g >>> 8) & 255) / 256;
-          if (ds > far * far) continue;
-          const l =
-            ds < (2.1 + 2.76 * coin) * budget
-              ? 3
-              : ds < (8 + 9 * coin) * budget
-                ? 2
-                : ds < (48 + 56 * coin) * budget
-                  ? 1
-                  : 0;
-          // 近景投影花株完整保留，只裁掉鏡頭外且不投影的中遠景。
-          if (l < 2 && culled(cone, p.x - x, p.r - r, ds, 3.6)) continue;
-          if (!l && ((g >>> 16) & 255) / 256 > budget * (0.92 - (0.72 * ds) / (far * far))) continue;
-          const b = batches[l];
-          if (b.n >= b.plot.count) continue;
-          const j = b.n++;
-          b.plot.setXYZW(j, p.x, p.h, -p.r, p.gradient);
-          const arr = b.gene.array;
-          arr[j * 4] = (g >>> 16) & 255;
-          arr[j * 4 + 1] = T.MathUtils.clamp(Math.round((p.size - 0.37) * 236), 0, 255);
-          arr[j * 4 + 2] = g >>> 24;
-          arr[j * 4 + 3] = p.tone;
-          visible.set(p.id, 4 * j + l);
-          setMark(b, j, patches[5 + i].get(p.id));
-        }
-      }
+    const o = setReach('realm', budget);
+    sward.each(x, r, o, (dx, dr, ds, pad) => culled(cone, dx, dr, ds, pad), (p, ds) => {
+      const g = p.gene,
+        coin = ((g >>> 8) & 255) / 256,
+        l =
+          ds < (2.1 + 2.76 * coin) * budget
+            ? 3
+            : ds < (8 + 9 * coin) * budget
+              ? 2
+              : ds < (90 + 90 * coin) * budget
+                ? 1
+                : 0;
+      // 近景投影花株完整保留，只裁掉鏡頭外且不投影的中遠景。
+      if (l < 2 && culled(cone, p.x - x, p.r - r, ds, 3.6)) return;
+      const b = batches[l];
+      if (b.n >= b.plot.count) return;
+      const j = b.n++;
+      b.plot.setXYZW(j, p.x, p.h, -p.r, p.gradient);
+      const arr = b.gene.array;
+      arr[j * 4] = (g >>> 16) & 255;
+      arr[j * 4 + 1] = T.MathUtils.clamp(Math.round((p.size - 0.37) * 236), 0, 255);
+      arr[j * 4 + 2] = g >>> 24;
+      arr[j * 4 + 3] = p.tone;
+      // 只有近處看得出倒下的花。
+      if (ds < 3600) {
+        visible.set(p.id, 4 * j + l);
+        setMark(b, j, patches[5 + i].get(p.id));
+      } else b.hurt.setXYZ(j, 0, 0, 0);
+    });
     for (const b of batches) b.commit(budget);
     Object.assign(stats, {
       builds,
-      plants: visible.size,
+      plants: batches.reduce((n, b) => n + b.n, 0),
       macro: batches[3].n,
-      bytes: 32 * visible.size,
+      bytes: 32 * batches.reduce((n, b) => n + b.n, 0),
     });
   }
   function wardrobe(i) {
@@ -138,7 +129,9 @@ export function realmScenes(scene, landforms) {
     if (!mats.has(i)) mats.set(i, [material(shape, false, i), material(shape, true, i)]);
     return mats.get(i);
   }
-  function update(i, p, budget, camera) {
+  // peek：人還在城門裡，只先把花和石頭擺好。
+  function update(i, p, budget, camera, peek = false) {
+    air.visible = !peek;
     root.visible = i >= 0;
     if (i < 0) return;
     const [x, r] = local(i, p),
@@ -149,14 +142,17 @@ export function realmScenes(scene, landforms) {
       const shape = profiles[i][6];
       for (const b of batches) b.mount(root, shape, ...wardrobe(i), i === 1);
     }
-    fieldEye.value.set(x, p.y, -r);
+    realmEye.value.set(x, p.y, -r);
     breeze.value = weather() * (i === 2 ? 0.63 : 1);
-    if (reset) tiles.clear();
+    const moved = index !== i;
+    if (moved) sward.clear();
+    // 換了地方一次備齊。走近交界時早就開始備，平常每一幀只花幾毫秒。
+    if (sward.tend(i, x, r, reach.realm(budget), moved && !peek ? Infinity : 4)) ripe = true;
     const view = windowOf(camera, i, 0);
     const turned = !cone || Math.abs(view.a - cone.a) > 0.28 || view.angle < cone.angle - 0.04;
     if (reset || turned || quality !== budget) cone = view;
-    if (reset || turned || quality !== budget || Math.hypot(ox - x, or - r) > 1.33)
-      rebuild(i, x, r, budget);
+    if (reset || turned || quality !== budget || Math.hypot(ox - x, or - r) > 1.33 || (ripe && !sward.waiting))
+      (rebuild(i, x, r, budget), (ripe = false));
     else if (dirty.size) {
       for (const b of batches) {
         b.lo = Infinity;
@@ -180,18 +176,19 @@ export function realmScenes(scene, landforms) {
     dirty.clear();
     index = i;
     stamp = revision;
-    quality = budget;
     Object.assign(
       stats,
       {
-        groups: clusters.draw(i, x, r, reset),
+        groups: clusters.draw(i, x, r, reset || turned, cone),
         destroyed: clusters.broken(i),
         id: worlds[i],
-        tiles: tiles.size,
+        tiles: sward.count,
         budget,
       },
-      fx(i, x, p.y, r, budget, reset),
+      peek ? null : fx(i, x, p.y, r, budget, reset || peeked),
     );
+    quality = budget;
+    peeked = peek;
   }
   function hit(i, h, animate, landmarks = true) {
     if (

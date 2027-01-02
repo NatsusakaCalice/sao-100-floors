@@ -221,7 +221,7 @@ const shapes = {
   trophies_placed: ['wood', 'fire', 'earth', 'metal', 'water'],
   wall_photos: poses.map((o) => o.id),
   cycle_songs: ['morning', 'forge', 'finale'],
-  gates: stops.slice(1).map((o) => o.id),
+  gates: stops.slice(1).filter((o) => o.bloom === undefined).map((o) => o.id),
   camps: camps.map((o) => o.id),
   pins: Object.keys(pinSets),
   done: orders.map((o) => o.id),

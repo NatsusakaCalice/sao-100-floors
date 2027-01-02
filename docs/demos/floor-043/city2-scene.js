@@ -1,7 +1,8 @@
 // 五梭城。樓房、屋頂和地面按街區合併成幾塊，門窗、花箱和擺設用實例。
 // 瓦片、石縫、灰泥和木格都在著色器裡算，不用貼圖，也不多畫一次。
+import { cut, spot as passSpot, wallEnd, wing } from './pass-plan.js';
 import { T } from './kit.js';
-import { H, gate, half, span, step } from './layout.js';
+import { H, corner, gate, half, span, step } from './layout.js';
 import { AWNING, ARCH, BRASS, JETTY, LINTEL, OFFSET, ROUTE_MARK, WALL, approach, fronts, gateHalf, halfWidth, hallBox, consignBox, isRouted, landmarks, plazaHalls, springs, world } from './city2-plan.js';
 import { arcades, index, town, volumes } from './town-plan.js';
 import { hollows, rooms, stoop, west } from './rooms-plan.js';
@@ -167,7 +168,22 @@ export function buildCity2(scene) {
     flat = new T.MeshStandardMaterial({ roughness: 0.85 }),
     shiny = new T.MeshStandardMaterial({ color: 0xd9a24e, metalness: 0.85, roughness: 0.25 }),
     pane = new T.MeshStandardMaterial({ roughness: 0.45 }),
-    wave = new T.MeshStandardMaterial({ color: 0x6aa6c4, roughness: 0.16, metalness: 0.1 });
+    wave = new T.MeshStandardMaterial({ color: 0x1d3f4a, roughness: 0.07, metalness: 0 });
+  // 噴泉的水面：五線水落下的地方各盪開一圈一圈，池底的石瓣隱約看得到。
+  wave.onBeforeCompile = (s) => {
+    s.uniforms.clock = breath.clock;
+    s.vertexShader = 'varying vec3 vPond;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vPond=position;');
+    const hub = springs.map((o, e) => `vec3(${o.x.toFixed(3)},${o.z.toFixed(3)},${(e * 0.6).toFixed(2)})`).join(',');
+    s.fragmentShader = `uniform float clock;varying vec3 vPond;const vec3 HUB[${springs.length}]=vec3[${springs.length}](${hub});
+` + s.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+ vec2 slant=vec2(0.);{vec3 h=HUB[0];for(int i=1;i<${springs.length};i++)if(distance(vPond.xz,HUB[i].xy)<distance(vPond.xz,h.xy))h=HUB[i];vec2 q=vPond.xz-h.xy;float foam=0.,r0=length(q);
+ for(float j=0.;j<5.;j++){float a=j*1.2566+h.z;vec2 d=q-.84*vec2(sin(a),cos(a));float r=length(d);slant+=d/max(r,.03)*cos(r*34.-clock*11.+j)*.30*exp(-r*2.6);foam+=smoothstep(.13,.02,r+.025*sin(atan(d.y,d.x)*5.+clock*9.));}
+ slant+=.05*vec2(sin(q.x*9.+clock*1.7)+sin(q.y*13.-clock*2.1),cos(q.y*8.-clock*1.5)+cos(q.x*12.+clock*1.9));
+ float leaf=.5+.5*cos(atan(q.y+slant.y*.1,q.x+slant.x*.1)*10.);diffuseColor.rgb=mix(vec3(.10,.17,.19)*(.7+.5*leaf),vec3(.018,.055,.07),smoothstep(1.35,.5,r0));diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.80,.86,.92),min(1.,foam)*.75);}`)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n normal=normalize((viewMatrix*vec4(-slant.x,1.,-slant.y,0.)).xyz);');
+  };
+  wave.customProgramCacheKey = () => 'city2-fountain';
   plain.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, { lampHour: dusk, clock: breath.clock, won: breath.won });
     s.vertexShader = 'attribute vec3 face;varying vec3 vFace,vAt,vUp;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFace=face;vAt=position;vUp=normal;');
@@ -558,10 +574,27 @@ ${waresGLSL}
       return [u * cos(a) + (v - gate) * sin(a), y, -u * sin(a) + (v - gate) * cos(a)];
     };
     for (const s of [-1, 1]) {
-      prism(outer, far, s > 0 ? 36 : -span, s > 0 ? span : -36, -4.5, 4.5, 0, 14, stoneTone, { ao: true });
+      prism(outer, far, s > 0 ? 36 : -wallEnd, s > 0 ? wallEnd : -36, -4.5, 4.5, 0, 14, stoneTone, { ao: true });
       prism(outer, far, s * 30 - 8, s * 30 + 8, -5.5, 13.5, 0, 28, stoneTone, { ao: true });
       roof(outer, far, gable(4, 9.5, 28, 11, 0.6), s * 30 - 8.6, s * 30 + 8.6, false, roofTone(i, 1), stoneTone, 28);
       for (let j = 0; j < 6; j++) prism(outer, far, s * 25 - 1.5, s * 25 + 1.5, 29 + j * 3, 31 + j * 3, 0, 2, tone(0xa77a52));
+    }
+  }
+
+  // ---- 花門的門廊：牆角缺口兩側的矮牆，往下砌到隔壁境域的地面 ----
+  for (let i = 0; i < 5; i++) {
+    const a = -(i + 0.5) * step,
+      o = passSpot(i, 0),
+      at = (u, y, v) => [o.x + u * cos(a) + v * sin(a), y, o.z - u * sin(a) + v * cos(a)],
+      c = blend(0xd9cdb9, tints[i], 0.1);
+    for (const s of [-1, 1]) {
+      prism(outer, at, min(s * wing.x, s * (wing.x + 1)), max(s * wing.x, s * (wing.x + 1)), -wing.to, -wing.from, -6, wing.high, c, { ao: true });
+      prism(outer, at, min(s * (wing.x - 0.14), s * (wing.x + 1.14)), max(s * (wing.x - 0.14), s * (wing.x + 1.14)), -wing.to - 0.1, -wing.from, wing.high, wing.high + 0.18, tone(0xefe6d8));
+      // 牆的斷面收一根方墩。
+      const e = world(i + 0.5, corner - cut * sin(half), s * cut * cos(half)),
+        w = -(s < 0 ? i : i + 1) * step,
+        pier = (u, y, v) => [e.x + u * cos(w) + v * sin(w), y, e.z - u * sin(w) + v * cos(w)];
+      prism(outer, pier, -1.6, 1.6, -5.1, 5.1, 0, 15.2, c, { ao: true });
     }
   }
 
@@ -850,19 +883,6 @@ ${waresGLSL}
   };
   carved.customProgramCacheKey = () => 'city2-carved';
   // 水渠和噴泉的細浪。
-  wave.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { lampHour: dusk, clock: breath.clock });
-    s.vertexShader = 'varying vec3 vAt;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vAt=position;');
-    s.fragmentShader = `uniform float lampHour,clock;varying vec3 vAt;\n${waresGLSL}
-float wn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(wh(i),wh(i+vec2(1,0)),f.x),mix(wh(i+vec2(0,1)),wh(i+1.),f.x),f.y);}
-` + s.fragmentShader
-      .replace('#include <color_fragment>', `#include <color_fragment>
- {vec2 p=vAt.xz;float r=p.x*.95105652-p.y*.30901699,x=p.x*.30901699+p.y*.95105652,rip=wn(p*.55+clock*.25)+.5*wn(p*1.7-clock*.4);
- diffuseColor.rgb*=.62+.42*rip;diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.10,.34,.40),.35*smoothstep(8.,60.,abs(x)));
- }`)
-      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n {vec2 p=vAt.xz;float e=.12,a=wn(p*1.3+clock*.3),b=wn((p+vec2(e,0.))*1.3+clock*.3),c=wn((p+vec2(0.,e))*1.3+clock*.3);normal=normalize(normal+(viewMatrix*vec4((a-b)*.55,0.,(a-c)*.55,0.)).xyz);}');
-  };
-  wave.customProgramCacheKey = () => 'city2-wave';
   const traded = (mesh, rows) => {
     mesh.geometry.setAttribute('trade', new T.InstancedBufferAttribute(new Float32Array(rows.map((o) => o[10] ?? -1)), 1));
     return mesh;

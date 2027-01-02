@@ -1,7 +1,8 @@
 // 城的接口契約：外部玩法會用到的欄位、門牌、站位、門口、櫃檯、屋頂路線和城門，缺一個就報錯。
 // 位置一律讀自原本的模組，不抄寫，原模組改了這裡會跟著查。
-import { H, gate, step, tower as towerAt } from './layout.js';
-import { FLOORS, RING, STREAM, arches, benches, canopy, cover, feet, floorAt, lanterns, pillars, streamAt, streamWide } from './wisteria-plan.js';
+import { paths, spot } from './pass-plan.js';
+import { H, corner, gate, step, tower as towerAt } from './layout.js';
+import { FLOORS, RING, STREAM, arches, benches, canopy, cover, feet, floorAt, lanterns, pillars, rooted, streamAt, streamWide } from './wisteria-plan.js';
 import { index, shops, town } from './town-plan.js';
 import { shopLots } from './lots.js';
 import { createGround, townSolids, zoneOf } from './walk.js';
@@ -118,6 +119,15 @@ export function validateTownPlan({ strict = true, flood = true } = {}) {
     return false;
   };
   if (flood) {
+    // 五條通往花門的小路，左右各八公尺，門前的空地寬一些。
+    const lines = paths(rooted()).map((o) => o.pts);
+    const toBloom = (x, z) => lines.some((pts, i) => hypot(x - spot(i, corner - 30).x, z - spot(i, corner - 30).z) < 26 || pts.some((p, k) => k && off(p, pts[k - 1], x, z) < 8));
+    const off = (A, B, x, z) => {
+      const dx = B.x - A.x,
+        dz = B.z - A.z,
+        t = min(1, max(0, ((x - A.x) * dx + (z - A.z) * dz) / (dx * dx + dz * dz)));
+      return hypot(x - A.x - dx * t, z - A.z - dz * t);
+    };
     const spread = (x, z) => {
       const line = [[Math.round(x / S), Math.round(z / S)]];
       seen.add(key(x, z));
@@ -130,8 +140,9 @@ export function validateTownPlan({ strict = true, flood = true } = {}) {
           if (seen.has(k)) continue;
           // 內城以外只沿著接駁道和渡口找，不必把整片田野填滿。
           const d = hypot(X, Z);
-          if (d > 272 && !corridor(X, Z)) continue;
-          if (d > gate + 2 || !ground.free(X, Z, 0.3)) continue;
+          const bloomward = toBloom(X, Z);
+          if (d > 272 && !corridor(X, Z) && !bloomward) continue;
+          if (d > (bloomward ? corner : gate + 2) || !ground.free(X, Z, 0.3)) continue;
           seen.add(k);
           line.push([u + a, v + b]);
         }

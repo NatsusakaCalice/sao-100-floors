@@ -5,7 +5,7 @@ import { bed, local, region, worldPoint } from './realm-plan.js';
 const { sin, PI } = Math;
 const f = (n) => n / 60;
 // 軸木林的林道由木門蜿蜒到神木前。r 是離城中心的距離，aside 是偏離路心多少。
-const bend = (r) => 32 * sin(0.012 * (r - gate));
+export const bend = (r) => 32 * sin(0.012 * (r - gate));
 export const road = (r, aside = 0) => worldPoint(2, bend(r) + aside, r);
 // 面向林道來的方向。
 export const homeward = -2 * step;

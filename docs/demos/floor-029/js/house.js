@@ -48,3 +48,5 @@ export function house(k, o) {
   // 牆腳的雪堆
   const drift = (L, x, z, ry, th) => k.add('snow', snowSlab(L, 1.5, th, seed + x + z, Math.round(L * 1.5), 5), mat4(x, -.04, z, 0, ry, 0)); for (const s of [-1, 1]) drift(d + .6, s * (w / 2 + .3), 0, Math.PI / 2, .5 + .3 * r()); drift(w + .6, 0, -front - .3, 0, .6); const L1 = dx - 1.2 + w / 2, L2 = w / 2 - dx - 1.2; if (L1 > 1) drift(L1, -w / 2 + L1 / 2, front + .25, 0, .36); if (L2 > 1) drift(L2, w / 2 - L2 / 2, front + .25, 0, .36);
 }
+
+export const lantern = (k, x, y, z, s = 1) => k.at(mat4(x, y, z, 0, 0, 0, s), k => { k.box('glow', .15, .2, .15, null, '#ffcf86'); for (const a of [-1, 1]) for (const b of [-1, 1]) k.box('iron', .025, .28, .025, mat4(a * .1, 0, b * .1), '#555'); k.box('iron', .25, .03, .25, mat4(0, .14, 0), '#666'); k.box('iron', .25, .03, .25, mat4(0, -.14, 0), '#666'); k.add('iron', new THREE.ConeGeometry(.17, .13, 4).rotateY(Math.PI / 4), mat4(0, .22, 0), '#666'); });
