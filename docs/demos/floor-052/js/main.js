@@ -1,3 +1,4 @@
+import {combatBudget} from './combat-budget.js';
 import {fieldPace} from './field-pace.js';
 import {watch} from './ironjaw.js';
 // 啟動：載入、建置、彩排、標題、主迴圈
@@ -24,22 +25,22 @@ async function boot(hot) {
   r.shadowMap.enabled = true; r.shadowMap.type = low ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap; r.toneMapping = THREE.ACESFilmicToneMapping; const I = new Input(cv, ui); I.end = () => { }; const G = new Game({ renderer: r, ui, snd, input: I, low, tier }); ui.bind(G, I, snd); window.__G = G;
   // 限制超高像素螢幕的初始負載。只重建一次繪圖緩衝，不縮放介面文字。
   const pixels = low ? 1280 * 800 : tier === 'high' ? 3840 * 2160 : 2560 * 1440;
-  let scale = 1, level = 0;
+  let scale = 1, level = 0; const budget=combatBudget(coarse && low && new URLSearchParams(location.search).get('dynres')!=='0');
   // 畫布大小只跟視窗走。解析度由 cine 在固定的緩衝裡縮放，不用重建；沒有 cine 的退回畫面才改畫布
   let still=false,dirty=true;
   const size = () => {
-    dirty=true;const detail=still?1:scale;
+    dirty=true;const detail=still?1:Math.min(scale,budget.scale); const effective=Math.max(level,budget.level);
     const w = innerWidth, h = innerHeight; if (!w || !h) return; const cap = Math.min(devicePixelRatio || 1, tier === 'high' ? 2 : low ? 1.5 : 1.6, Math.sqrt(pixels / (w * h))), ratio = G.cine ? cap : cap * detail;
     if (r.getPixelRatio() !== ratio || cv.width !== Math.floor(w * ratio) || cv.height !== Math.floor(h * ratio)) r.setDrawingBufferSize(w, h, ratio);
-    const k = G.cine ? detail : 1; if (G.cine) { G.cine.scale = detail; G.cine.u.aoOn.value = level < 1 ? 1 : 0; G.cine.u.ssrOn.value = level < 2 ? 1 : 0; }
-    G.camera.aspect = w / h; G.camera.updateProjectionMatrix(); if (G.fx) G.fx.uH.value = cv.height * .9 * k; if (G.W) { G.W.snowU.uP.value = cv.height * k / 620; const sh = G.W.sun.shadow, want = level > 2 ? 512 : full; if (sh.mapSize.x !== want) { sh.mapSize.setScalar(want); sh.map?.dispose(); sh.map = null; G.shade?.resize(); } }
+    const k = G.cine ? detail : 1; if (G.cine) { G.cine.scale = detail; G.cine.u.aoOn.value = effective < 1 ? 1 : 0; G.cine.u.ssrOn.value = effective < 2 ? 1 : 0; }
+    G.camera.aspect = w / h; G.camera.updateProjectionMatrix(); if (G.fx) G.fx.uH.value = cv.height * .9 * k; if (G.W) { G.W.snowU.uP.value = cv.height * k / 620; const sh = G.W.sun.shadow, want = effective > 2 ? 512 : full; if (sh.mapSize.x !== want) { sh.mapSize.setScalar(want); sh.map?.dispose(); sh.map = null; G.shade?.resize(); } }
   };
   let full = low ? 1024 : tier === 'high' ? 4096 : 2048;
   const on = new URLSearchParams(location.search).get('dynres') !== '0';
   const apply = (a,b) => { scale=a;level=b;size() };
   const pace = fieldPace(createPace({on,apply}),on,apply);
   let sampling=false;
-  let meter = null; ui.onFps = on => { if (on && !meter) meter = createFpsMeter({ search: '?fps=1', getScale: () => scale, position: 'top' }); else if (!on && meter) { meter.dispose(); meter = null; } }; ui.onFps(ui.set.fps || new URLSearchParams(location.search).get('fps') === '1');
+  let meter = null; ui.onFps = on => { if (on && !meter) meter = createFpsMeter({ search: '?fps=1', getScale: () => Math.min(scale,budget.scale), position: 'top' }); else if (!on && meter) { meter.dispose(); meter = null; } }; ui.onFps(ui.set.fps || new URLSearchParams(location.search).get('fps') === '1');
   watchOrientation(); stopZoom();
   addEventListener('resize', () => { size();sampling=false;pace.reset(performance.now()) });
   let pr = 0; const msg = t => screen.progress(pr, t), bar = v => screen.progress(pr = v); const frame = () => new Promise(q => { let d = 0; const f = () => { if (!d) { d = 1; q(); } }; requestAnimationFrame(f); setTimeout(f, 60); });
@@ -66,7 +67,7 @@ async function boot(hot) {
   reel.onclick=()=>{snd.unlock();watch(G);};document.querySelector('.ss').append(reel);
   screen.ready({ resume: save ? 'Lv ' + save.lv : null }); if (live) ui.toast(`更新到 ${VER} 了，進度還在。按 LINK START 接著玩`, 7);
   try { window.claude?.hot?.snapshot(() => G.reel || G.mode === 'title' || G.mode === 'load' ? (save || {}) : { ...G.dump(), tut: G.tut, _go: 1 }); } catch { }
-  document.addEventListener('visibilitychange', () => { snd.pause(document.hidden); if (document.hidden) { G.save(); I.drop(); I.clear(); I.lx = I.ly = 0; } last = 0; pace.reset(performance.now()); }); cv.addEventListener('webglcontextlost', e => { e.preventDefault(); G.save(); ui.toast('畫面中斷了，重新整理就能從存檔繼續', 8); });
+  document.addEventListener('visibilitychange', () => { snd.pause(document.hidden); if (document.hidden) { G.save(); I.resetControls(); } last = 0; pace.reset(performance.now()); }); cv.addEventListener('webglcontextlost', e => { e.preventDefault(); G.save(); ui.toast('畫面中斷了，重新整理就能從存檔繼續', 8); });
   addEventListener('pointerdown', () => { if (G.cut && G.cut.skip === false && G.cut.t > .8) G.cut.skip = true; });
   document.addEventListener('pointerlockchange', () => { if (!I.locked() && G.mode === 'play' && !ui.pan && I.cur !== 'touch' && I.wasL) ui.open('bag'); I.wasL = I.locked(); });
   let last = 0, seen = false;
@@ -83,6 +84,8 @@ async function boot(hot) {
       if(still&&!dirty)return;
       const elapsed=Math.min(G.reel?.5:.1,dt),steps=G.reel?Math.max(1,Math.ceil(elapsed*30)):elapsed>.05?2:1;
       for (let i = 0; i < steps; i++) G.update(elapsed / steps);
+      const combat=G.mode==='play'&&(!!G.boss?.alive||G.foes?.some(f=>f.alive&&f.root?.visible&&Math.hypot(f.p.x-G.p.p.x,f.p.z-G.p.p.z)<14));
+      if(budget.sample(dt*1000,combat))size();
       G.draw();dirty=false;
       const playing = !still && G.mode === 'play' && !G.reel;
       if(playing !== sampling){sampling=playing;pace.reset(t)}

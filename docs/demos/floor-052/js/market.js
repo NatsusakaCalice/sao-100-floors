@@ -1,3 +1,4 @@
+import {stationFace,stationDetail} from './station-face.js';
 import {mantle} from './mantle.js';
 import {duty,yieldsTo} from './shifts.js';
 import {goods} from './wares.js';
@@ -98,6 +99,7 @@ export function openMarket(w){
  w.walkers=w.pair.map((h,j)=>{
   const a=round(0,j);
   const colors=[0xffe3ab,0xbbeaed,0xffb192,0xffcfaa,0xdbcee9,0xadf0d6,0xb5dafa,0xffebae];
+  stationFace(h,w.i,j);
   h.mantle.dye(gardens[w.i][5]);
   h.mesh.material.color.setHex(colors[(w.i+3*j)%8]);
   h.stop();h.talk=h.tw=h.look=0;h.root.visible=false;h.root.rotation.y=a.yaw;
@@ -152,6 +154,8 @@ export function updateMarket(w,dt){
   h.root.position.set(a.x,g.env.floorY(a.x,a.z),a.z);
   if(!h.root.visible){h.root.visible=true;h.resetStride()}
   const dx=p.x-a.x,dz=p.z-a.z,d=Math.hypot(dx,dz),speaking=w.chat===j;
+  stationDetail(h,d,g.q.low,speaking);
+  h.y.cast(!g.q.low&&d<15);
   const u=strideTime(a,d,dt,g.q.low,speed);
   if(!u)continue;
   if(a.task!==b.task){a.task=b.task;if(b.task)h.play(b.task,1)}
