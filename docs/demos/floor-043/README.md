@@ -24,6 +24,7 @@ human_reviewed: false
 | `city2-plan.js`、`town-plan.js` | 街道走向、地籍、55 棟房子的位置和擋路範圍。`town` 有 200 塊門牌，`ghost` 的 145 塊是空地，留著編號給任務和檢查對照 |
 | `wisteria-plan.js`、`wisteria-crown.js` | 樹形。只有數字，Node 可以直接測 |
 | `wisteria.js` | 花冠、樹幹、地面、花圃、落花、螢火蟲。花只長在鏡頭周圍，數量固定，城多大都一樣 |
+| `stir.js` | 人走過城裡留下的動靜：花往兩旁倒、水面起圈、螢火蟲閃開，以及哪裡是水、多深。只有數字，Node 可以直接測 |
 | `city2-scene.js`、`city2-wares.js`、`wisteria-works.js` | 房子、屋頂、櫥窗，任務建築的外形和店鋪大招牌 |
 | `wisteria-market.js` | 早市攤位、噴泉、公告框、郵筒、站牌、日晷 |
 | `town-animals.js`、`town-animals-plan.js` | 柴犬、橘白貓、白鴿、松鼠 |
@@ -655,6 +656,7 @@ node carry-check.mjs
 node mess-check.mjs
 node score-check.mjs
 node spread-check.mjs
+node stir-check.mjs
 node roof-check.mjs
 node scene-check.mjs
 node night-check.mjs
@@ -666,4 +668,4 @@ node city2-check.mjs
 node screen-check.mjs
 ```
 
-side-check 和 plot-check 把八條支線的每一種選法走完，並檢查獎勵只給一次。arms-check 檢查武器、強化和修理。rooms-check 檢查每個房間的記號都走得到。life-check 檢查補給箱、屋門、攤子、合照和每一句選項。passers-check 檢查路人的路線不穿牆。roof-check 檢查屋頂路線走得通、鐵箱拿得到。scene-check 把十場小劇場演一遍，檢查走位、道具和演員歸還。night-check 檢查巡夜路線、灰袍人影和寄售單子。rain-check 檢查下雨的時間表、比例和哪些地方不下雨。score-check 檢查每一首的檔案、授權和署名，以及什麼時候放哪一首。spread-check 檢查野怪的位置、數量上限、收放、重生、背後接近和巡邏。lava-check 檢查熔岩走不進去、結殼過得去，以及石頭的擋路外框。peak-check 檢查白石大山的高度、擋路範圍有沒有貼著石面。animals-check 檢查小動物不穿房子、走得回來，小劇場借得到。city2-check 是城的接口契約，也確認改建前的存檔位置不會把人困在樓縫裡。screen-check 用隨機視線核對被大牆擋掉的東西確實看不見。viewer-check 檢查地籍座標、樹木前後視角、轉向裁剪、細節切換、像素預算和自動畫質的升降規則。花田與五境檢查包含生成資料的受損與恢復規則。interaction-check 檢查玩家接觸分區、跨尾上傳和傷痕到期。systems-check 檢查登入規則、偏好、存檔隔離和共用動作對應。duel-check 檢查劍技、怪物招式、狀態和營地打不打得完。grove-check 檢查樹瘤、藤牆、修繕和蒼骨的四招，並讓自動玩家打十場。kiln-check 檢查熱浪和噴氣的範圍、岩墩遮不遮得住、凱爾薩斯和鹿神的招式，也各打十場。rail-check 檢查軌道、關口、庚鈞和督軍。tide-check 檢查游泳、暗潮、踏冰的藥量、落水自救、航標、滑索、塞壬提斯和判罪鴉羽。quarry-check 檢查採石場走不走得通、配重湊不湊得出來、流沙、撬楔、塔爾貢和槍騎的招式，以及五聲塔鐘。spire-check 照指路箭頭從塔底走到圓廳再走下來，並檢查鐵閘、路石和銅鐘的順序。crown-check 檢查三個形態、兩次蛋殼、釘楔、第五聲、黑冰和倒下重來，並讓自動玩家打四場。talk-check 檢查長台詞切開以後一字不漏。story-check 另查商店的帳、進度存檔和每個人走不走得到。
+side-check 和 plot-check 把八條支線的每一種選法走完，並檢查獎勵只給一次。arms-check 檢查武器、強化和修理。rooms-check 檢查每個房間的記號都走得到。life-check 檢查補給箱、屋門、攤子、合照和每一句選項。passers-check 檢查路人的路線不穿牆。roof-check 檢查屋頂路線走得通、鐵箱拿得到。scene-check 把十場小劇場演一遍，檢查走位、道具和演員歸還。night-check 檢查巡夜路線、灰袍人影和寄售單子。rain-check 檢查下雨的時間表、比例和哪些地方不下雨。score-check 檢查每一首的檔案、授權和署名，以及什麼時候放哪一首。stir-check 檢查城裡的水深和踏腳石、路人不走進河裡、撥開的花會站回來、螢火蟲不穿過身體。spread-check 檢查野怪的位置、數量上限、收放、重生、背後接近和巡邏。lava-check 檢查熔岩走不進去、結殼過得去，以及石頭的擋路外框。peak-check 檢查白石大山的高度、擋路範圍有沒有貼著石面。animals-check 檢查小動物不穿房子、走得回來，小劇場借得到。city2-check 是城的接口契約，也確認改建前的存檔位置不會把人困在樓縫裡。screen-check 用隨機視線核對被大牆擋掉的東西確實看不見。viewer-check 檢查地籍座標、樹木前後視角、轉向裁剪、細節切換、像素預算和自動畫質的升降規則。花田與五境檢查包含生成資料的受損與恢復規則。interaction-check 檢查玩家接觸分區、跨尾上傳和傷痕到期。systems-check 檢查登入規則、偏好、存檔隔離和共用動作對應。duel-check 檢查劍技、怪物招式、狀態和營地打不打得完。grove-check 檢查樹瘤、藤牆、修繕和蒼骨的四招，並讓自動玩家打十場。kiln-check 檢查熱浪和噴氣的範圍、岩墩遮不遮得住、凱爾薩斯和鹿神的招式，也各打十場。rail-check 檢查軌道、關口、庚鈞和督軍。tide-check 檢查游泳、暗潮、踏冰的藥量、落水自救、航標、滑索、塞壬提斯和判罪鴉羽。quarry-check 檢查採石場走不走得通、配重湊不湊得出來、流沙、撬楔、塔爾貢和槍騎的招式，以及五聲塔鐘。spire-check 照指路箭頭從塔底走到圓廳再走下來，並檢查鐵閘、路石和銅鐘的順序。crown-check 檢查三個形態、兩次蛋殼、釘楔、第五聲、黑冰和倒下重來，並讓自動玩家打四場。talk-check 檢查長台詞切開以後一字不漏。story-check 另查商店的帳、進度存檔和每個人走不走得到。

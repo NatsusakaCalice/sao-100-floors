@@ -298,6 +298,10 @@ export function temporal(renderer) {
     get texture() {
       return past.texture;
     },
+    // 上一幀的畫面和當時的鏡頭，水面的倒影從這裡取。換過場景就不能用。
+    get memory() {
+      return known ? { texture: past.texture, view: before } : null;
+    },
     present() {
       show.uniforms.history.value = past.texture;
       quad.material = show;

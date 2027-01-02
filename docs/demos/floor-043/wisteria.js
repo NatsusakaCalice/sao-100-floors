@@ -11,17 +11,22 @@ import { consignBox, fronts, hallBox, lines, plazaHalls, world } from './city2-p
 import { anchors } from './city2-contract.js';
 import { dress, workMaterial } from './wisteria-works.js';
 import { MAP, bake, cover, lobes, parentOf, puffs } from './wisteria-crown.js';
+import { FLIES, RINGS, TRAIL, createShy, createStir, wadeAt } from './stir.js';
 import { APART, FLOORS, OCULUS, NAVE, RING, STREAM, arches, benches, canopy, feet, keepers, lanterns, pillars, nave, span } from './wisteria-plan.js';
 
 const { sin, cos, abs, min, max, hypot, floor, atan2, sqrt, PI } = Math;
 const f = (x) => (Number.isInteger(x) ? x + '.' : String(x));
 // 只有量雨的相機看得到的圖層。
 const LID = 6;
+// 水面比岸邊的石頭低多少。河和草地裡的池子各一個數。
+const LOW = { brook: 0.2, pool: 0.13 };
 // 每一圈點燈隔多久、燈放下來要多久。
 export const RITE = { gap: 0.85, fall: 6, whole: 43 * 0.85 + 8 };
 
 const common = `
 uniform float uClock,uNight,uDusk,uDawn,uWave,uRite,uCleared,uVeil;uniform vec3 uEye,uSun,uMist;uniform vec2 uForge;uniform vec3 uGust;uniform float uWon[5];
+// 人站在哪裡（w 是有沒有人），走過的腳步（x、z、推多用力、多久以前），水裡盪開的圈（x、z、多久以前、多大）。
+uniform vec4 uHero,uStep[${TRAIL}],uRing[${RINGS}];
 const float GATE=${f(gate)},RINGW=${f(RING)};
 float wh(vec2 p){float a=fract(p.x*.7548777+p.y*.5698403+.137);return fract(a*(a+7.31)*13.7);}
 float wn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(wh(i),wh(i+vec2(1,0)),f.x),mix(wh(i+vec2(0,1)),wh(i+1.),f.x),f.y);}
@@ -105,6 +110,12 @@ export function createWisteria({ parent, light }) {
     uSun: { value: new T.Vector3(0.3, 0.8, 0.4).normalize() },
     uMist: { value: new T.Color(0xd8d0ee) },
     uWon: breath.won,
+    uHero: { value: new T.Vector4(0, 0, 0, 0) },
+    uPast: { value: baked },
+    uPastOn: { value: 0 },
+    uPastView: { value: new T.Matrix4() },
+    uStep: { value: Array.from({ length: TRAIL }, () => new T.Vector4(0, 0, 0, 99)) },
+    uRing: { value: Array.from({ length: RINGS }, () => new T.Vector4(0, 0, 99, 0)) },
     uCrown: { value: baked },
   };
   const keep = (m, name) => {
@@ -594,6 +605,37 @@ vec3 flags(vec2 p,float size){vec2 q=p/size,i=floor(q),f=q-i,g=vec2(0.),r=vec2(0
  for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 o=vec2(x,y),v=o+.5+.78*(vec2(chaos(i+o+1.3),chaos(i+o+7.9))-.5)-f;float d=dot(v,v);if(d<best){best=d;g=o;r=v;}}
  float e=9.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 o=g+vec2(x,y),v=o+.5+.78*(vec2(chaos(i+o+1.3),chaos(i+o+7.9))-.5)-f;if(dot(v-r,v-r)>.0001)e=min(e,dot(.5*(v+r),normalize(v-r)));}
  return vec3(e*size,i+g);}
+// 踏腳石。一是石頭頂上。
+float stoneAt(vec2 p,float px){vec3 s=stream(p);float fr=fract(span(p)/RINGW);return smoothstep(.50+px,.46,length(vec2((.5-abs(fr-.5))*RINGW*.85,mod(s.z*streamWide(s.y),1.3)-.65)));}
+// 水面的坡度：五道方向不同的細浪順流而下，加上腳步盪開的圈和落花點出的小圈。P 是順著水流的座標。
+vec2 ripple(vec2 q,vec2 P,mat2 turn,float amp,float px){float T=uClock;vec2 g=vec2(0.),w=P+.55*vec2(cn(P*.55+vec2(0.,T*.12)),cn(P*.55+vec2(7.,-T*.10)));float a=.5,k=2.3,m=1.;
+ for(int i=0;i<5;i++){vec2 d=vec2(cos(a),sin(a));g+=d*cos(dot(d,w)*k+T*sqrt(k)*1.25+a*3.)*m/(1.+k*px*1.6);a+=2.4;k*=1.62;m*=.86;}
+ g=turn*g*amp;
+ for(int i=0;i<${RINGS};i++){vec4 o=uRing[i];if(o.z>2.6)continue;vec2 d=q-o.xy;float r=length(d),R=.16+o.z*1.05,x=(r-R)/(.11+.05*o.z);g-=d/max(r,.05)*cos(x*2.6)*exp(-x*x*.55)*o.w*.80*exp(-o.z*1.05);}
+ // 人站在水裡，腿邊一直有細紋，走快一點就成了浪。
+ if(uHero.w>.5){vec2 d=q-uHero.xz;float r=length(d);if(r<2.2)g-=d/max(r,.08)*cos(r*19.-T*(3.+5.*uStep[0].w))*exp(-max(0.,r-.2)*2.6)*(.07+.30*uStep[0].w);}
+ // 落花點水。一格一圈，輪流在不同的地方。
+ {vec2 c=floor(q/1.9);float ph=T*.31+chaos(c+.4)*9.,n=floor(ph),t=(ph-n)*3.2;vec2 d=q-(c+.5+.34*(vec2(chaos(c+n*1.7),chaos(c+n*2.3+5.))-.5))*1.9;float r=length(d),x=(r-.08-t*.42)/.07;g-=d/max(r,.04)*cos(x*2.4)*exp(-x*x*.6)*.20*exp(-t*1.9)*step(.45,chaos(c+n))*clamp(1.2-px*9.,0.,1.);}
+ return g;}
+// 水面底下：石子、沙和青苔，隔著水越深越綠。v 是視線，D 是水深，n 是水面的法線。
+vec3 bottom(vec2 q,vec3 v,float D,vec3 n,float px){float s=1./max(-v.y,.30);vec2 b=q+v.xz*s*.72*D-n.xz*D*1.5;vec3 sand=mix(vec3(.16,.135,.10),vec3(.30,.26,.19),cn(b*2.1));vec3 c=sand;
+ if(px<.05){vec3 k=flags(b,.30);float id=chaos(k.yz+.3);vec3 st=mix(vec3(.13,.13,.14),mix(vec3(.44,.40,.35),vec3(.36,.30,.38),step(.7,id)),id)*(.45+.75*smoothstep(0.,.055,k.x));c=mix(sand,st,smoothstep(.05,.02,px)*step(.22,chaos(k.yz+2.)));}
+ c=mix(c,vec3(.05,.085,.03),.65*smoothstep(.5,.8,cn(b*.9+13.)));
+ // 水底晃動的光網。
+ float T=uClock*.55,w=abs(cn(b*2.7+vec2(T,-T*.6))-cn(b*2.7+vec2(-T*.7,T)+9.));c*=1.+1.4*(1.-uNight)*(1.-smoothstep(0.,.13,w))*exp(-D*1.2)*clamp(1.3-px*9.,0.,1.);
+ float path=D*(1.+s*.8);vec3 keep=exp(-path*vec3(2.2,.90,.92));return c*keep+vec3(.016,.046,.044)*(1.-keep);}
+// 水面上的落花：沿著水流聚成一縷一縷，靠岸的地方多一些。raft 是有多密。回傳顏色和蓋住多少。
+vec4 afloat(vec2 P,vec2 p,float raft,float px,float near){vec2 pc=mat2(.84,.54,-.54,.84)*(P+vec2(0.,.35*cn(P*.8)))*7.,pi=floor(pc),pf=fract(pc)-.5-.62*(vec2(chaos(pi+.3),chaos(pi+.7))-.5);float pw=chaos(pi+.9)*6.28+uClock*.2;pf=mat2(cos(pw),sin(pw),-sin(pw),cos(pw))*pf;
+ float big=.035+.05*chaos(pi+.2),sp=smoothstep(.13,.04,px),one=(1.-smoothstep(big,big+.016,pf.x*pf.x*.7+pf.y*pf.y*1.7+.05*max(0.,pf.x)*step(abs(pf.y),.06)))*step(chaos(pi),raft*.95+.012);
+ vec3 c=mix(mix(hue(p),vec3(.93,.46,.76),.5),vec3(1.,.88,.96),mix(.35,.2+.65*chaos(pi+.5),sp))*mix(1.,.66+.6*smoothstep(-.25,.25,pf.y+pf.x*.4),near);return vec4(c,mix(raft*.40+.006,one,sp));}
+// 上一幀的畫面裡，從水面往 R 看過去是什麼。w 是能不能用：出了畫面或被主角擋住就不用。
+uniform sampler2D uPast;uniform mat4 uPastView;uniform float uPastOn;
+vec4 recall(vec3 at,vec3 R){vec3 far=at+R*95.;vec4 q=uPastView*vec4(far,1.);if(uPastOn<.5||q.w<1.)return vec4(0.);vec2 s=q.xy/q.w*.5+.5,e=min(s,1.-s);float k=smoothstep(0.,.09,e.x)*smoothstep(0.,.10,e.y);if(k<=0.)return vec4(0.);
+ if(uHero.w>0.){vec3 w=far-uEye;vec2 h=uHero.xz-uEye.xz,n=normalize(w.xz);float l=length(h);k*=max(smoothstep(.42,.75,abs(h.x*n.y-h.y*n.x)),step(uHero.y+2.1,uEye.y+w.y/length(w.xz)*l));}
+ // 存下來的畫面調過色，先還原成調色以前的亮度。
+ vec3 c=max((textureLod(uPast,s,0.).rgb-.399)/1.121+.38,0.);c=pow(c,vec3(2.2))*.93;return vec4(c*.96/(1.-min(c,vec3(.92))*.28),k);}
+// 岸上的花草映在水裡。t 是視線反彈後離對岸多遠，R 是反彈的方向，b 是對岸那一點。回傳顏色和映到多少。
+vec4 shoreIn(vec2 b,float h,float along){vec2 w=bloomAt(b);float tall=(w.x<.5?.95:.45)*(.45+.55*w.y)*(.72+.56*cn(vec2(along*3.1,2.)));vec3 c=mix(vec3(.05,.10,.03),w.x<.5?spikeHue(b,chaos(floor(b*3.))):w.x<1.5?vec3(.20,.27,.08):vec3(.62,.60,.66),smoothstep(.15,.65,h/tall)*w.y)*.62;c=mix(vec3(.085,.085,.08),c,smoothstep(.02,.09,h));return vec4(c,1.-smoothstep(tall*.72,tall,h));}
 // 門前的編結：五股石帶互相壓過去。x 是離帶子中線多遠，y 是上下，z 是沿著帶子走了多遠。
 vec3 braid(float r,float th,float R,float A,float k){vec3 o=vec3(9.,0.,0.);for(float j=0.;j<2.;j++){float ph=k*th+j*3.14159,c=R+A*cos(ph),sl=A*k*sin(ph)/max(r,1.),d=abs(r-c)/sqrt(1.+sl*sl);float up=cos(ph-1.5708+floor(mod((k*th+j*3.14159)/3.14159,2.))*3.14159);
   float over=step(.5,mod(floor((k*th)/3.14159)+j,2.));float z=d-over*.9*step(d,.62);if(z<o.x-o.y*.9*step(o.x,.62))o=vec3(d,over,th*r+j*3.);}return o;}
@@ -602,7 +644,7 @@ vec3 braid(float r,float th,float R,float A,float k){vec3 o=vec3(9.,0.,0.);for(f
   ground.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, u, planned, { lampHour: dusk });
     s.vertexShader = 'varying vec3 vW;\n' + s.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n vW=(modelMatrix*vec4(transformed,1.)).xyz;');
-    s.fragmentShader = common + landGLSL + `varying vec3 vW;float gWet=0.,gGlint=0.,gH=0.;vec2 gTilt=vec2(0.);vec3 gAdd=vec3(0.);
+    s.fragmentShader = common + landGLSL + `varying vec3 vW;float gWet=0.,gGlint=0.,gH=0.;vec2 gTilt=vec2(0.);vec3 gAdd=vec3(0.),gWave=vec3(0.,1.,0.);
 ` + s.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
  {vec2 p=vW.xz;float d=distance(vW,uEye),px=fwidth(p.x)+fwidth(p.y),m=span(p),q=m/RINGW,n=min(floor(q)+1.,43.),fr=fract(q),r=length(p),th=atan(p.x,-p.y);
@@ -636,35 +678,58 @@ vec3 braid(float r,float th,float R,float A,float k){vec3 o=vec3(9.,0.,0.);for(f
   // 外圈收邊的一道石。
   float rim=smoothstep(.34+px*.4,.30,abs(r-22.))*smoothstep(0.,.03,min(fract(th*14.),1.-fract(th*14.))*1.5-.02);c=mix(c,pale,rim);gH+=near*rim*.03;}
  // 草地、花叢和池水。遠處的顏色和真的花對得上，走近只是變清楚。
- vec3 col=hue(p);float bed=smoothstep(.12+px,-.22-px,e);
+ vec3 col=hue(p);float bed=smoothstep(.12+px,-.22-px,e),aqua=0.;
+ // 視線往下走一公尺，水平走了多遠。壓得很低時不再加長，免得整條河被近岸擋住。
+ vec3 v0=normalize(vW-uEye);vec2 sl=v0.xz/max(-v0.y,.16),wQ=p;vec4 wB=vec4(0.);float wG=0.;
  if(bed>0.){vec2 w=bloomAt(p);vec3 turf=mix(vec3(.045,.095,.02),vec3(.17,.26,.055),fine*.5+mid*.3+grain*.25);vec3 fl=w.x<.5?spikeHue(p,chaos(floor(p*2.)))*.62:w.x<1.5?vec3(.24,.32,.09):vec3(.70,.66,.76);
   float far=smoothstep(14.,60.,d);vec3 g=mix(turf,fl,w.y*mix(.10,.72,far)*(.75+.5*fine));gH*=1.-bed;
-  float wet=smoothstep(.0,.012,deep);float shore=smoothstep(-.035,-.004,deep)*(1.-wet);g=mix(g,mix(vec3(.20,.19,.20),vec3(.34,.32,.31),chaos(flags(p,.55).yz))*(.6+.6*smoothstep(0.,.09,flags(p,.55).x)),shore);
-  g=mix(g,mix(vec3(.035,.075,.075),vec3(.012,.035,.055),smoothstep(0.,.10,deep)),wet);gWet=wet*bed;gTilt*=1.-bed;c=mix(c,g,bed);}
- // 花河：水面上一筏一筏的花瓣，順著水往城門漂。年輪經過的地方是踏腳石。
- vec3 sv=stream(p);if(sv.x<1.5){vec3 peb=flags(p,.62),bank=mix(vec3(.17,.165,.175),vec3(.36,.34,.33),chaos(peb.yz))*(.55+.6*smoothstep(0.,.10,peb.x));bank=mix(bank,moss,smoothstep(.45,.75,cn(p*.9+3.)+.25*(sv.x-.5)));float sh=smoothstep(1.35+px,.85,sv.x),wt=smoothstep(.05+px,-.06,sv.x);c=mix(c,bank,sh);gTilt*=1.-sh;gH=mix(gH,near*(smoothstep(0.,.1,peb.x)*.03+grain*.01),sh);bed*=1.-sh;
-  float w=streamWide(sv.y),al=sv.y-uClock*.62,ac=sv.z*w,lane=cn(vec2(al*.10,sv.z*2.3+4.))*.62+cn(vec2((sv.y-uClock*.75)*.42,ac*1.3))*.38,raft=smoothstep(.40,.60,lane+.16*sv.z*sv.z);
-  vec3 wc=mix(vec3(.05,.13,.13),vec3(.010,.045,.085),smoothstep(0.,-1.1,sv.x));
-  vec2 pc=mat2(.84,.54,-.54,.84)*vec2(al,ac+.35*cn(vec2(al*.8,ac)))*7.,pi=floor(pc),pf=fract(pc)-.5-.66*(vec2(chaos(pi+.3),chaos(pi+.7))-.5);float pw=chaos(pi+.9)*6.28+uClock*.2;pf=mat2(cos(pw),sin(pw),-sin(pw),cos(pw))*pf;
-  float big=.045+.06*chaos(pi+.2),one=(1.-smoothstep(big,big+.02,pf.x*pf.x*.7+pf.y*pf.y*1.6))*step(chaos(pi),raft*.97+.03),far=raft*.62+.02,fl=mix(far,one,smoothstep(.13,.04,px))*wt;
-  vec3 pcol=mix(mix(hue(p),vec3(.96,.38,.72),.55),vec3(1.,.84,.95),mix(.22,.15+.6*chaos(pi+.5),smoothstep(.13,.04,px)))*mix(1.,.72+.5*smoothstep(.13,.0,dot(pf,pf)),near);
-  c=mix(c,mix(wc,pcol*.82,fl),wt);gWet=max(gWet*(1.-sh),wt*(1.-fl)*.62);gH*=1.-wt;
-  // 踏腳石。
-  vec2 k=vec2(b0*sign(fr-.5),mod(ac,1.3)-.65);float stone=smoothstep(.50+px,.46,length(k*vec2(.85,1.)))*wt;c=mix(c,pale*.95,stone);gWet*=1.-stone;}
+  // 池子：水面低一截，從岸邊看得到石壁。
+  float wt=smoothstep(-.001,.006,deep),shore=smoothstep(-.035,-.004,deep)*(1.-wt);vec3 rim=mix(vec3(.15,.145,.15),vec3(.34,.32,.31),chaos(flags(p,.55).yz))*(.6+.6*smoothstep(0.,.09,flags(p,.55).x));rim=mix(rim,moss,smoothstep(.45,.75,fine*.6+mid*.5));g=mix(g,rim,shore);
+  if(wt>0.){vec2 w2=p+sl*${f(LOW.pool)};float d2=pond(w2,e);vec3 wc;
+   if(d2<0.){float h=clamp(deep/(deep-d2),0.,1.);wc=rim*mix(.75,.26,h);}
+   else{float D=min(.62,.06+d2*3.);wQ=w2;gWave=normalize(vec3(-ripple(w2,w2+uClock*vec2(.03,.02),mat2(1.),.016,px),1.).xzy);wc=bottom(w2,v0,D,gWave,px);wc*=mix(.6,1.,smoothstep(0.,.02,d2));gWet=wt*bed;
+    vec3 B=reflect(v0,gWave);vec2 rd=normalize(B.xz);float up=abs(B.y)/max(length(B.xz),.05);for(float t=1.;t<14.;t*=1.9){vec2 o=w2+rd*t;if(pond(o,-9.)<0.){wB=shoreIn(o+rd*.6,up*t-${f(LOW.pool)},dot(o,vec2(rd.y,-rd.x)));break;}}
+    // 睡蓮：幾片一叢，缺一角，有的開著花。
+    vec2 lc=w2/1.15,li=floor(lc),lf=(fract(lc)-.5-.42*(vec2(chaos(li+.2),chaos(li+.6))-.5))*1.15+.02*vec2(sin(uClock*.5+li.x*3.),cos(uClock*.43+li.y*5.));float lr=.20+.20*chaos(li+4.),ll=length(lf),la=atan(lf.y,lf.x)+chaos(li+8.)*6.28,leaf=step(.50,cn(li*.37+3.)+.25*(chaos(li+1.)-.5))*smoothstep(.02,.05,d2);float cut=smoothstep(.0,.10,abs(mod(la,6.28318)-3.14159)*ll/lr-.10);leaf*=smoothstep(lr+.01+px*.5,lr-.01,ll)*cut;
+    vec3 lo=mix(vec3(.035,.10,.035),vec3(.13,.25,.07),chaos(li+6.))*(.75+.35*ll/lr)*(1.+.22*near*smoothstep(.8,1.,cos(la*9.)));lo=mix(lo,vec3(.24,.11,.10),smoothstep(lr-.035,lr,ll)*.6);float bud=step(.74,chaos(li+2.)),br=length(lf-.10*lr)*(1.25-.35*abs(cos(la*4.)));lo=mix(lo,mix(vec3(1.,.90,.55),mix(vec3(.96,.80,.92),vec3(.86,.48,.78),smoothstep(.02,.11,br)),smoothstep(.02,.035,br)),bud*smoothstep(.115,.10,br));
+    wc=mix(wc,lo,leaf);vec4 fl=afloat(w2,p,.30*smoothstep(.06,.0,d2)*smoothstep(.45,.7,mid),px,near);wc=mix(wc,fl.rgb*.8,fl.a*(1.-leaf));gWet*=1.-max(leaf,fl.a);}
+   g=mix(g,wc,wt);aqua=wt*bed;}
+  gTilt*=1.-bed;c=mix(c,g,bed);}
+ // 花河：水面比岸低一截。先看視線碰到的是岸壁、踏腳石的側面還是水，再算水底、落花和倒影。
+ vec3 sv=stream(p);if(sv.x<1.5){float wt=smoothstep(.03+px,-.03,sv.x),sh=smoothstep(1.35+px,.85,sv.x);vec3 bank=vec3(.16,.155,.16);
+  if(sh>0.){vec3 peb=flags(p,.62);bank=mix(vec3(.17,.165,.175),vec3(.36,.34,.33),chaos(peb.yz))*(.55+.6*smoothstep(0.,.10,peb.x));bank=mix(bank,moss,smoothstep(.45,.75,cn(p*.9+3.)+.25*(sv.x-.5)));c=mix(c,bank*mix(1.,.72,smoothstep(.35,.0,sv.x)),sh);gTilt*=1.-sh;gH=mix(gH,near*(smoothstep(0.,.1,peb.x)*.03+grain*.01),sh);bed*=1.-sh;}
+  if(wt>0.){vec2 w2=p+sl*${f(LOW.brook)};vec3 s2=stream(w2);vec3 wc;float edge=b0<1.9?1.:0.,top=edge>0.?stoneAt(p,px):0.,side=edge>0.?max(stoneAt(p+sl*${f(LOW.brook * 0.5)},px),stoneAt(w2,px)):0.;
+   if(s2.x>0.){float h=clamp(-sv.x/(s2.x-sv.x),0.,1.);wc=bank*mix(.85,.24,h)*(.8+.4*cn(vec2(sv.y*3.,h*4.)));wc=mix(wc,moss*.7,.5*smoothstep(.5,.75,cn(vec2(sv.y*1.7,h*2.))));}
+   else{float w=streamWide(s2.y),ac=s2.z*w;vec2 P=vec2(s2.y-uClock*.62,ac);const vec2 along=vec2(${f(sin(step))},${f(-cos(step))}),across=vec2(${f(cos(step))},${f(sin(step))});wQ=w2;
+    float D=.07+.62*smoothstep(0.,-1.5,s2.x);vec2 rp=ripple(w2,P,mat2(along,across),.042,px);
+    // 水繞過踏腳石，石頭下游拖著一道細紋。
+    rp+=along*sin(ac*11.+cn(P*2.)*5.)*.05*exp(-b0*1.1)*edge;gWave=normalize(vec3(-rp.x,1.,-rp.y));wc=bottom(w2,v0,D,gWave,px);wc*=mix(.55,1.,smoothstep(0.,-.35,s2.x));gWet=wt;
+    // 對岸映在水裡。
+    vec3 B=reflect(v0,gWave);float cr=dot(B.xz,across),t=(cr>0.?w-ac:w+ac)/max(abs(cr),.03);vec2 o=w2+B.xz*t;wB=shoreIn(o+across*sign(cr)*1.7,abs(B.y)*t-${f(LOW.brook)},s2.y+dot(B.xz,along)*t);
+    float lane=cn(vec2(P.x*.11,s2.z*1.9+4.))*.6+cn(vec2((s2.y-uClock*.75)*.40,ac*1.5))*.4,raft=max(smoothstep(.56,.78,lane),.75*smoothstep(-.55,-.05,s2.x)*smoothstep(.42,.72,cn(vec2(P.x*.35,step(0.,ac)*9.))));
+    vec4 fl=afloat(P,p,raft,px,near);wc=mix(wc,fl.rgb*.82,fl.a);gWet*=1.-fl.a*.9;
+    // 貼著岸的一線水光。
+    wc+=vec3(.10,.11,.12)*smoothstep(.07,.0,abs(s2.x+.03))*near;
+    // 花燈漂過的地方，水裡有一團暖光。
+    float on=max(uNight,uDusk*.6);if(on>.01){const float L=${f(STREAM.to - STREAM.from)};float k0=floor((fract((s2.y-${f(STREAM.from)})/L-uClock*.62/L))*96.+.5);for(float j=-1.;j<=1.;j++){float k=mod(k0+j,96.),g=fract(k/96.+.006*sin(k*7.)+uClock*.62/L);vec2 q2=vec2(s2.y-${f(STREAM.from)}-g*L,ac-sin(k*12.9)*.62*w);wG+=exp(-dot(q2,q2)*.9)*.55+exp(-dot(q2,q2)*.16)*.13;}wG*=on;}}
+   wc=mix(wc,mix(bank,vec3(.10,.10,.105),.5)*.42,side);gWet*=1.-side;wc=mix(wc,pale*.95*mix(.55,1.,smoothstep(.49,.40,length(vec2(b0*.85,mod(sv.z*streamWide(sv.y),1.3)-.65)))),top);gWet*=1.-top;c=mix(c,wc,wt);gH*=1.-wt;aqua=max(aqua,wt);}}
  if(n>42.5){float gap=step(.5,fract(th*40.)),ln2=(1.-smoothstep(.25,.5+px,abs(m-(GATE-9.))))*mix(gap,1.,uCleared);c=mix(c,vec3(.50,.47,.46),ln2);}
  // 落花：風吹到苔上和石縫邊，一小片一小片，不平均。
  float drift=smoothstep(.50,.82,cn(p*.19+3.)*.6+cn(p*.9)*.5)*(.35+.65*cover);vec2 pc=p*8.5,pi=floor(pc),pf=fract(pc)-.5-.55*(vec2(chaos(pi+.3),chaos(pi+.7))-.5);float pw=chaos(pi+.9)*6.28;pf=mat2(cos(pw),sin(pw),-sin(pw),cos(pw))*pf;pf.y+=pf.x*pf.x*1.4;
- float pnear=smoothstep(.11,.03,px),pet=(1.-smoothstep(.022,.034,pf.x*pf.x*.5+pf.y*pf.y*2.2))*step(1.-.62*drift,chaos(pi));vec3 pcol=mix(col,vec3(.95,.78,.96),.35+.5*chaos(pi+.5));c=mix(c,pcol*.8,mix(drift*.16,pet*.9,pnear)*(1.-gWet*.5)*(1.-bed*.5));
+ float pnear=smoothstep(.11,.03,px),pet=(1.-smoothstep(.022,.034,pf.x*pf.x*.5+pf.y*pf.y*2.2))*step(1.-.62*drift,chaos(pi));vec3 pcol=mix(col,vec3(.95,.78,.96),.35+.5*chaos(pi+.5));c=mix(c,pcol*.8,mix(drift*.16,pet*.9,pnear)*(1.-aqua)*(1.-bed*.5));
  // 從很高的地方看地圖：只留花帶、年輪、街道和池水，清清楚楚。
  if(uVeil>0.){vec3 mp=mix(vec3(.13,.19,.08),hue(p)*.50+.06,.30+.55*chaos(vec2(n,2.)));mp*=.85+.3*wn(p/24.);mp=mix(mp,vec3(.05,.13,.20),smoothstep(-.01,.02,deep));mp=mix(mp,vec3(.60,.34,.62),smoothstep(px,-px,sv.x));float way=max(1.-smoothstep(-1.,1.+px,pv),.8*(1.-smoothstep(1.1,1.1+px,b0)));mp=mix(mp,vec3(.50,.47,.48),way);c=mix(c,mp,uVeil);gWet*=1.-uVeil;gTilt*=1.-uVeil;gH*=1.-uVeil;}
  // 樹蔭和漏下來的光。光斑的位置和頭上的洞對得起來。
  float H=canopy(p);vec2 up=p+uSun.xz/max(uSun.y,.18)*H;float sunny=hole(up,5.)*(1.-.85*uVeil);float leaf=smoothstep(.56,.74,cn(p*.23+uClock*.03)*.5+.5*cn(p*.61-uClock*.05));
  float lit=mix(.86+.34*leaf,1.7,sunny);diffuseColor.rgb=c*mix(lit,1.,uNight)*mix(vec3(1.),vec3(1.16,.98,.82),uDawn);
- // 假倒影：沿著視線反彈到花冠底面，直接算那裡是花還是天。
- vec3 v=normalize(vW-uEye),R=vec3(v.x,-v.y,v.z);R.xz+=(vec2(cn(p*.9+uClock*.3),cn(p*.9+5.-uClock*.25))-.5)*mix(.16,.05,gWet);float t=H/max(R.y,.05);vec2 hit=p+R.xz*min(t,620.);
- float open=hole(hit,3.)*(1.-.85*uVeil);float fres=.03+.97*pow(1.-max(-v.y,0.),5.);vec3 sky=mix(mix(vec3(.72,.80,1.),vec3(1.,.66,.42),uDusk),vec3(.03,.04,.11),uNight);
- vec3 up2=flowerless(hue(hit),hit);vec3 mir=mix(up2,sky,open);mir=mix(mir,uMist*mix(1.,.6,uNight),smoothstep(300.,620.,t));
- gAdd+=mir*fres*gWet;
+ // 倒影：沿著水面的法線反彈。先碰到岸上的花草，再往上是掛著的燈，最後是花冠或天。
+ if(gWet>.003){vec3 R=reflect(v0,gWave);R.y=max(abs(R.y),.03);float HQ=canopy(wQ),t=HQ/max(R.y,.06);vec2 hit=wQ+R.xz*min(t,620.);
+ float open=hole(hit,3.)*(1.-.85*uVeil),fres=.025+.975*pow(1.-clamp(dot(-v0,gWave),0.,1.),4.4);vec3 sky=mix(mix(vec3(.72,.80,1.),vec3(1.,.66,.42),uDusk),vec3(.03,.04,.11),uNight);
+ vec3 mir=flowerless(hue(hit),hit)*(.55+.75*cn(hit*.045+2.));mir=mix(mir,sky,open);mir=mix(mir,uMist*mix(1.,.6,uNight),smoothstep(260.,620.,t)*.45);vec4 past=recall(vec3(wQ.x,0.,wQ.y),R);mir=mix(mir,past.rgb,past.w);
+ mir=mix(mir,wB.rgb*mix(vec3(1.),vec3(.10,.11,.20)+vec3(.5,.24,.10)*ringLit(n),uNight),wB.a);
+ // 掛著的燈在水裡拉成一條一條晃動的光。
+ if(uNight>.01){vec2 lh=wQ+R.xz*(8.3/max(R.y,.05));float ls=span(lh)/RINGW,ln=floor(ls)+1.,lc=max(5.,floor((ln-.5)*RINGW*6.28318/${f(APART)})),lq=fract(atan(lh.x,-lh.y)/6.28318+1.)*lc;vec2 ld=vec2((fract(lq)-.5)/lc*6.28318*length(lh),(fract(ls)-.5)*RINGW);float l2=dot(ld,ld);mir+=vec3(1.,.54,.20)*(5.*exp(-l2*.9)+.5*exp(-l2*.07))*ringLit(ln)*uNight*(1.-wB.a)*smoothstep(160.,90.,length(R.xz)*8.3/max(R.y,.05));}
+ gAdd+=mir*fres*gWet;gAdd+=vec3(1.,.50,.20)*wG*(.20+.8*fres)*gWet;}
  // 每盞燈底下一圈暖光。
  float cnt=max(5.,floor((n-.5)*RINGW*6.28318/${f(APART)})),a=fract(th/6.28318+1.)*cnt,da=(fract(a)-.5)/cnt*6.28318*r,dr=(fr-.5)*RINGW,d2=da*da+dr*dr;
  float pool=(exp(-d2/46.)*.75+exp(-d2/3.5)*.8)*mix(.16,1.,exp(-distance(vW.xz,uEye.xz)/260.));gAdd+=(diffuseColor.rgb*2.4+.03)*vec3(1.,.55,.22)*pool*ringLit(n)*uNight;
@@ -673,7 +738,7 @@ vec3 braid(float r,float th,float R,float A,float k){vec3 o=vec3(9.,0.,0.);for(f
       // 池水的倒影自己算過了，不再疊上通用的環境貼圖，否則會映出一塊方方的補光板。
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n reflectedLight.indirectSpecular*=1.-gWet;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
- {vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition),r1=cross(sy,normal),r2=cross(normal,sx);float det=dot(sx,r1);normal=normalize(abs(det)*normal-sign(det)*(dFdx(gH)*r1+dFdy(gH)*r2)*1.7);normal=normalize(normal+(viewMatrix*vec4(gTilt.x,0.,gTilt.y,0.)).xyz);}`)
+ {vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition),r1=cross(sy,normal),r2=cross(normal,sx);float det=dot(sx,r1);normal=normalize(abs(det)*normal-sign(det)*(dFdx(gH)*r1+dFdy(gH)*r2)*1.7);normal=normalize(normal+(viewMatrix*vec4(gTilt.x,0.,gTilt.y,0.)).xyz);if(gWet>.003)normal=normalize(mix(normal,(viewMatrix*vec4(gWave,0.)).xyz,gWet));}`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance+=gAdd;');
   };
   ground.customProgramCacheKey = () => 'wisteria-ground';
@@ -703,13 +768,24 @@ vec3 braid(float r,float th,float R,float A,float k){vec3 o=vec3(9.,0.,0.);for(f
   // ---- 草地上的花：近、中、遠三層薄片，交接處用細點慢慢換，走近不會突然冒出來 ----
   {
     const tuft = new T.PlaneGeometry(1, 1).translate(0, 0.5, 0);
+    // 被人撥開：每一莖從根部往外倒，越靠近腳倒得越平，走過以後晃兩下站回來。b 是根的位置，y 由零到一，tall 是多高。
+    const partGLSL = `
+vec3 part(vec2 b,float y,float tall){vec3 up=vec3(0.,y*tall,0.);if(uHero.w<.5||distance(b,uHero.xz)>11.)return up;vec2 lean=vec2(0.);float most=0.;
+ for(int i=0;i<${TRAIL};i++){vec4 s=uStep[i];if(abs(s.z)<.01)continue;vec2 d=b-s.xy;float r=length(d),k=s.z*(1.-smoothstep(.18,1.12,r));lean+=d/max(r,.06)*k;most=max(most,abs(k));}
+ float L=length(lean);if(L<.004)return up;vec2 dir=lean/L;L=min(L,most*1.05);L=1.08*L*(1.+.10*sin(uClock*17.+b.x*9.+b.y*7.)*min(1.,uStep[0].w));float a=L*(.45+.55*y);return vec3(dir.x*sin(a),0.,dir.y*sin(a))*y*tall+vec3(0.,cos(a)*y*tall,0.);}
+`;
     // 最遠的一層永遠面向人，薄片才不會變成一條線。cell 隔多遠一叢、wide 一片多寬、gap 花莖多密、from/to 由多遠到多遠。
-    for (const [name, cell, wide, gap, from, to, twice] of [['near', 0.62, 0.95, 0.115, 0, 27, 2], ['mid', 1.9, 3.1, 0.2, 19, 104, 2], ['far', 6.4, 11, 0.52, 84, 420, 1]]) {
-      const grid = lattice(Math.ceil(to / cell)).filter(([a, b]) => hypot(a, b) * cell > from - cell * 2);
-      many(tuft, grid.length * twice, { cell: [3, grid.flatMap(([a, b]) => (twice > 1 ? [a, b, 0, a, b, 1] : [a, b, 0]))] }, shader({
+    // 人腳邊的幾叢切得細，一莖一莖往兩旁倒。這一層跟著人走，和近層是同一批格子，輪到它畫時近層讓開。
+    const REACH = 7,
+      fine = new T.PlaneGeometry(1, 1, 8, 5).translate(0, 0.5, 0);
+    for (const [name, cell, wide, gap, from, to, twice] of [['close', 0.62, 0.95, 0.115, 0, 27, 2], ['near', 0.62, 0.95, 0.115, 0, 27, 2], ['mid', 1.9, 3.1, 0.2, 19, 104, 2], ['far', 6.4, 11, 0.52, 84, 420, 1]]) {
+      const close = name === 'close',
+        grid = lattice(close ? REACH : Math.ceil(to / cell)).filter(([a, b]) => hypot(a, b) * cell > from - cell * 2);
+      const layer = many(close ? fine : tuft, grid.length * twice, { cell: [3, grid.flatMap(([a, b]) => (twice > 1 ? [a, b, 0, a, b, 1] : [a, b, 0]))] }, shader({
         uniforms: planned,
-        vertexShader: landGLSL + `attribute vec3 cell;varying vec3 vAt;varying vec2 vUv;varying vec4 vKind;varying vec3 vCol;
-void main(){vec2 c=floor(uEye.xz/${f(cell)})+cell.xy,o=(c+.5+.85*(vec2(chaos(c+1.7),chaos(c+6.1))-.5))*${f(cell)};float m=span(o),h=chaos(c+3.3),e=m<GATE-14.?meadow(o,m):9.;
+        vertexShader: landGLSL + (from ? '' : partGLSL) + `attribute vec3 cell;varying vec3 vAt;varying vec2 vUv;varying vec4 vKind;varying vec3 vCol;
+void main(){vec2 c=floor(${close ? 'uHero' : 'uEye'}.xz/${f(cell)})+cell.xy,o=(c+.5+.85*(vec2(chaos(c+1.7),chaos(c+6.1))-.5))*${f(cell)};float m=span(o),h=chaos(c+3.3),e=m<GATE-14.?meadow(o,m):9.;
+ ${name === 'near' ? `if(uHero.w>.5&&distance(c,floor(uHero.xz/${f(cell)}))<${f(REACH + 0.2)}){gl_Position=vec4(2.,2.,2.,1.);return;}` : ''}
  float d=distance(o,uEye.xz);vec2 w=bloomAt(o);bool gone=e>-.18||pond(o,e)>-.03||stream(o).x<.9||d>${f(to + 3)}||d<${f(max(0, from - 4))};
  // 花叢之間長矮草，不留光禿禿的平地。
  float low=step(w.y*1.25+.12,h);if(low>.5)w.x=1.;
@@ -717,8 +793,10 @@ void main(){vec2 c=floor(uEye.xz/${f(cell)})+cell.xy,o=(c+.5+.85*(vec2(chaos(c+1
  ${from > 60 ? 'vec2 see=normalize(uEye.xz-o);yaw=atan(see.x,see.y);' : ''}
  vec2 ax=vec2(cos(yaw),-sin(yaw)),off=(o-uEye.xz)/max(d,.1);float steep=smoothstep(.10,.42,(uEye.y-2.2)/max(d,.1));
  // 從屋頂往下看，花片轉過來朝著人、往後仰，不會露出薄薄的邊。
- vec2 flat_=vec2(-off.y,off.x);ax=normalize(mix(ax*(dot(ax,flat_)<0.?-1.:1.),flat_,steep*.72));vec3 p=vec3(o.x,.02,o.y);p.xz+=off*position.y*size*1.1*steep+ax*position.x*${f(wide)};p.y+=position.y*size;p.xz+=position.y*position.y*.11*vec2(sin(uClock*1.4+o.x*.35),cos(uClock*1.1+o.y*.3));
- vec2 away=p.xz-uEye.xz;float r=length(away);p.xz+=away/max(r,.1)*.35*position.y*smoothstep(1.6,.3,r);
+ vec2 flat_=vec2(-off.y,off.x);ax=normalize(mix(ax*(dot(ax,flat_)<0.?-1.:1.),flat_,steep*.72));vec3 p=vec3(o.x,.02,o.y);p.xz+=off*position.y*size*1.1*steep+ax*position.x*${f(wide)};
+ ${from ? 'p.y+=position.y*size;' : 'vec3 lie=part(o+ax*position.x*' + f(wide) + ',position.y,size);p+=lie;'}p.xz+=position.y*position.y*.11*vec2(sin(uClock*1.4+o.x*.35),cos(uClock*1.1+o.y*.3));
+ // 鏡頭鑽進花裡時，貼著鏡頭的也讓開。
+ vec2 away=p.xz-uEye.xz;float r=length(away);p.xz+=away/max(r,.1)*.35*position.y*smoothstep(1.6,.3,r)*smoothstep(2.4,1.2,uEye.y);
  vAt=p;vUv=vec2((uv.x)*${f(wide)},uv.y);vKind=vec4(w.x,h*97.+cell.z*13.,floor(m/RINGW)+1.,size);vCol=spikeHue(o,h);gl_Position=gone?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(p,1.);}`,
         fragmentShader: `varying vec3 vAt;varying vec2 vUv;varying vec4 vKind;varying vec3 vCol;
 void main(){float d=distance(vAt,uEye),dots=chaos(floor(gl_FragCoord.xy)+.5);if(1.-dots<smoothstep(${f({ 27: 19, 104: 84 }[to] ?? 320)},${f(to)},d)||dots<${from ? `smoothstep(${f(from + (from > 60 ? 20 : 8))},${f(from)},d)` : '0.'})discard;
@@ -735,7 +813,24 @@ void main(){float d=distance(vAt,uEye),dots=chaos(floor(gl_FragCoord.xy)+.5);if(
  float s=.50+.62*vUv.y;vec3 day=c*s*mix(1.08,.92,uDawn)+c*vec3(1.,.5,.2)*uDusk*.3+c*vec3(1.,.74,.40)*uDawn*.34*vUv.y;vec3 night=c*vec3(.07,.08,.16)+c*vec3(1.,.5,.22)*ringLit(vKind.z)*.42*s;
  gl_FragColor=vec4(misty(mix(day,night,uNight),d),1.);}`,
       }), 'beds-' + name);
+      if (close) u.close = layer;
     }
+  }
+
+  // ---- 腳步帶起來的碎花和水花：每一步幾片，跳起來再落下 ----
+  {
+    const each = 7,
+      seed = Array.from({ length: (TRAIL - 1) * each }, (_, k) => [1 + Math.floor(k / each), (k * 0.618034) % 1, (k * 0.754877) % 1, (k * 0.56984) % 1]).flat();
+    u.kick = many(new T.PlaneGeometry(1, 1, 2, 1), seed.length / 4, { seed: [4, seed] }, shader({
+      uniforms: { ...planned, uPace: (u.uPace = { value: Array.from({ length: TRAIL }, () => 0) }) },
+      vertexShader: landGLSL + `uniform float uPace[${TRAIL}];attribute vec4 seed;varying vec2 vUv;varying vec3 vCol;varying float vD,vWet;
+void main(){int i=int(seed.x+.5);vec4 s=uStep[i];float t=s.w,go=uPace[i];vec2 b=s.xy;float e=meadow(b,span(b));vec3 sv=stream(b);vWet=step(min(sv.x,-pond(b,e)*8.),-.05);bool bloom=e<-.25&&bloomAt(b).y>.25;
+ float life=mix(1.5+.8*seed.y,.42+.2*seed.y,vWet);if(t>life||go<.2||!(bloom||vWet>.5)||seed.z>go+.15){gl_Position=vec4(2.,2.,2.,1.);return;}
+ float a=seed.y*6.283+seed.x*2.4,out_=mix(.55,.9,vWet)*(.4+seed.z),g=mix(1.,4.4,vWet);vec3 p=vec3(b.x,mix(.55+.35*seed.w,-.05,vWet),b.y);p.xz+=vec2(cos(a),sin(a))*(.12+out_*(vWet>.5?t:1.-exp(-t*2.2)));p.y+=mix(.9,1.5,vWet)*(.6+.6*seed.w)*go*t-g*t*t*.62;p.xz+=(1.-vWet)*.10*vec2(sin(t*5.+a),cos(t*4.+a*2.));p.y=max(p.y,.05);
+ float size=mix(.030+.022*seed.w,.020+.018*seed.w,vWet)*smoothstep(life,life*.7,t);vec3 v=p-uEye,r=normalize(vec3(-v.z,0.,v.x)),u=normalize(cross(r,v));if(u.y<0.)u=-u;float q=a+t*(5.+4.*seed.z);vec2 l=vWet>.5?position.xy*vec2(1.,1.7):mat2(cos(q),sin(q),-sin(q),cos(q))*(position.xy*vec2(1.,.72*(.35+.65*abs(cos(t*7.+a)))));
+ p+=(r*l.x+u*l.y)*size*2.;vUv=uv-.5;vCol=mix(spikeHue(b,seed.w),vec3(1.,.90,.98),.35+.3*seed.z);vD=length(v);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+      fragmentShader: `varying vec2 vUv;varying vec3 vCol;varying float vD,vWet;void main(){float r=dot(vUv,vUv);if(r*(1.3+.8*vUv.y*(1.-vWet))>.21)discard;vec3 day=mix(vCol*1.05,vec3(.80,.86,.95)*(.7+1.2*smoothstep(.12,.0,length(vUv-vec2(-.1,.14)))),vWet),night=mix(vCol*vec3(.14,.14,.26),vec3(.22,.24,.40)+vec3(1.,.55,.25)*.25,vWet);gl_FragColor=vec4(misty(mix(day,night,uNight),vD),1.);}`,
+    }), 'kick');
   }
 
   // ---- 落花 ----
@@ -759,6 +854,8 @@ void main(){vec3 box=vec3(84.,34.,84.);vec3 q=seed.xyz*box;q.y-=uClock*(1.1+.9*s
   {
     const some = (k, a) => (k * a + 0.137) % 1,
       flashGLSL = `
+// 繞樹幹和飄得遠的不算閃避，飛到人身上時先暗下去。
+float clear(vec3 p){vec3 d=p-uHero.xyz-vec3(0.,1.,0.);return uHero.w<.5?1.:smoothstep(.9,1.9,length(d*vec3(1.,.75,1.)));}
 float beat(float x){x=fract(x);return smoothstep(0.,.03,x)*exp(-max(0.,x-.03)*7.5);}
 float flash(float ph){return beat(ph)+.5*beat(ph-.16);}
 // 花田的拍子：沿著一個方向傳過去，再加一點個別的快慢。
@@ -767,24 +864,32 @@ vec3 tintFly(float h){return mix(vec3(.66,1.,.24),vec3(1.,.90,.34),h);}`,
       glowGLSL = `
 // 一點亮芯、一圈柔光、最外面淡淡的暈。
 vec3 glowFly(float r,vec3 tint,float core){float rim=1.-smoothstep(.55,1.,r);return (vec3(1.,1.,.80)*smoothstep(core,core*.35,r)*2.6+tint*(exp(-r*r*30.)*.95+exp(-r*5.2)*.17)*rim);}`;
-    // 身邊的。每隻五片：自己、三段尾跡、照在地上的光。
-    const n = 900,
-      seed = [],
-      part = [];
-    for (let k = 0; k < n; k++) for (let g = 0; g < 5; g++) (seed.push(some(k, 0.754877), some(k, 0.56984), some(k, 0.438579), some(k, 0.3819)), part.push(g));
-    const near = many(new T.PlaneGeometry(2, 2), part.length, { seed: [4, seed], part: [1, part] }, shader({
+    // 身邊的。每隻五片：自己、三段尾跡、照在地上的光。人靠近時偏開多少由 stir.js 算，off 是偏開幾公尺和受驚幾成，dash 是往哪裡衝。
+    const shy = (u.shy = createShy()),
+      quads = { p: [], k: [], i: [] };
+    for (let g = 0; g < 5; g++) {
+      for (const [x, y] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) (quads.p.push(x, y, 0), quads.k.push(g));
+      quads.i.push(...[0, 1, 2, 0, 2, 3].map((o) => o + g * 4));
+    }
+    const moth = new T.BufferGeometry();
+    moth.setAttribute('position', new T.Float32BufferAttribute(quads.p, 3));
+    moth.setAttribute('part', new T.Float32BufferAttribute(quads.k, 1));
+    moth.setIndex(quads.i);
+    const near = many(moth, FLIES, { seed: [4, shy.seeds.flat()], off: [4, shy.off], dash: [3, shy.dash] }, shader({
       transparent: true,
       depthWrite: false,
       blending: T.AdditiveBlending,
       uniforms: planned,
-      vertexShader: landGLSL + flashGLSL + `attribute vec4 seed;attribute float part;varying vec2 vP;varying float vK,vH,vNear,vPart;
-void main(){const float B=66.;vec2 o=uEye.xz-B*.5,home=o+mod(seed.xz*B-o,B);float T=uClock-(part>3.5?0.:part*.085),e=meadow(home,span(home)),wet=stream(home).x;
+      vertexShader: landGLSL + flashGLSL + `attribute vec4 seed,off;attribute vec3 dash;attribute float part;varying vec2 vP;varying float vK,vH,vNear,vPart;
+void main(){const float B=66.;vec2 o=uEye.xz-B*.5,home=o+mod(seed.xz*B-o,B);float back=part>3.5?0.:part*.085,T=uClock-back,e=meadow(home,span(home)),wet=stream(home).x;
  // 花叢和水邊才有，石板路上偶爾飄過一隻。
  bool gone=span(home)>GATE-12.||(e>-.25&&!(wet<2.5&&wet>-4.)&&seed.w>.10);
  float a=seed.w*40.,b=seed.y*40.,rest=step(.72,fract(seed.y*7.7));
  vec2 wander=vec2(sin(T*.37+a)+.55*sin(T*.83+b),cos(T*.31+b)+.55*cos(T*.91+a))*mix(1.9,.10,rest);
  vec3 p=vec3(home.x+wander.x,mix(1.60+1.9*seed.y*seed.y+.34*sin(T*.77+a)+.16*sin(T*1.9+b),1.45+.35*seed.w,rest),home.y+wander.y);
- vec3 v=p-uEye;float d=length(v),k=flash(tempo(home,seed.w,T));
+ p+=off.xyz-dash*back*.8;p.y=max(p.y,.25);
+ // 受驚時先亮一下，逃開以後暗著飛。
+ vec3 v=p-uEye;float d=length(v),k=mix(flash(tempo(home,seed.w,T)),.55+.35*sin(uClock*23.+seed.w*50.),off.w);
  vK=(.24+1.15*k)*smoothstep(33.,24.,length(home-uEye.xz))*smoothstep(.5,1.6,d);vH=fract(seed.w*5.3);vP=position.xy;vNear=smoothstep(7.,2.5,d);vPart=part;
  if(part>3.5){p.y=.07;p.xz+=position.xy*1.7;vK=k*smoothstep(30.,20.,d);}
  else{float s=max(.36,d*.0052)*(1.-.17*part);vK*=part<.5?1.:.42-.11*part;vec3 side=normalize(vec3(-v.z,0.,v.x)),up=normalize(cross(side,v));if(up.y<0.)up=-up;p+=(side*position.x+up*position.y)*s;}
@@ -831,7 +936,7 @@ const vec3 K[20]=vec3[20](${way.join(',')});
 void main(){float t=fract(seed.x+uClock*.0052*(.75+.5*seed.y)),q=1.-t;int i=int(seed.w+.5)*4;vec3 c=K[i]*q*q*q+3.*K[i+1]*t*q*q+3.*K[i+2]*t*t*q+K[i+3]*t*t*t;
  float a=seed.y*6.283+t*15.+uClock*.06,R=mix(13.,10.5,t)+7.*seed.z*seed.z+8.*pow(1.-t,8.)+46.*smoothstep(.82,1.,t)*(.3+seed.z);
  vec3 p=c+vec3(cos(a)*R,1.4*sin(uClock*.6+seed.z*40.),sin(a)*R),v=p-uEye;float d=length(v);
- vK=(.42+2.2*flash(uClock/4.6-t*2.6+seed.z*.45))*smoothstep(0.,.03,t)*smoothstep(1.,.93,t)*smoothstep(950.,520.,d)*smoothstep(1.,4.,d);vH=seed.z;vP=position.xy;
+ vK=clear(p)*(.42+2.2*flash(uClock/4.6-t*2.6+seed.z*.45))*smoothstep(0.,.03,t)*smoothstep(1.,.93,t)*smoothstep(950.,520.,d)*smoothstep(1.,4.,d);vH=seed.z;vP=position.xy;
  vec3 side=normalize(vec3(-v.z,0.,v.x)),top=normalize(cross(side,v));if(top.y<0.)top=-top;p+=(side*position.x+top*position.y)*max(.75,d*.0105);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
       fragmentShader: flashGLSL + glowGLSL + `varying vec2 vP;varying float vK,vH;void main(){float r=length(vP);if(r>1.)discard;gl_FragColor=vec4(glowFly(r,tintFly(.35+.65*vH),.27)*vK*max(0.,uNight-uDusk*.5)*(1.-uVeil),1.);}`,
     }), 'fireflies-up');
@@ -1018,7 +1123,9 @@ void main(){float out_=max(max(uDusk,uNight),uDawn),d=distance(vAt,uEye);if(chao
       uniforms: planned,
       vertexShader: landGLSL + `attribute vec2 seed;attribute float fire;varying vec3 vP,vAt;varying float vF,vS;
 void main(){float L=${f(STREAM.to - STREAM.from)},g=fract(seed.x+uClock*.62/L),u=${f(STREAM.from)}+g*L,x=streamAt(u)+seed.y*streamWide(u)+.25*sin(uClock*.3+seed.x*80.);vec3 o=vec3(u*${f(sin(step))}+x*${f(cos(step))},.055+.012*sin(uClock*1.7+seed.x*50.),-u*${f(cos(step))}+x*${f(sin(step))});
- float a=uClock*.15+seed.x*40.,s=1.25*smoothstep(0.,.006,g)*smoothstep(1.,.994,g);vec3 q=position*s;q.xz=mat2(cos(a),sin(a),-sin(a),cos(a))*q.xz;vP=position;vF=fire;vS=seed.x;vAt=o+q;gl_Position=distance(o,uEye)>420.?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(vAt,1.);}`,
+ float a=uClock*.15+seed.x*40.,s=1.25*smoothstep(0.,.006,g)*smoothstep(1.,.994,g);vec3 q=position*s;q.xz=mat2(cos(a),sin(a),-sin(a),cos(a))*q.xz;vP=position;vF=fire;vS=seed.x;vAt=o+q-vec3(0.,${f(LOW.brook)},0.);
+ // 水面在地面底下。整盞燈沿著視線往鏡頭拉近一點，畫面上位置不變，才不會被地面擋住。
+ vec3 near=uEye+(vAt-uEye)*clamp((uEye.y-.056)/max(uEye.y-o.y+${f(LOW.brook)},.1),0.,1.);gl_Position=distance(o,uEye)>420.?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(near,1.);}`,
       fragmentShader: `varying vec3 vP,vAt;varying float vF,vS;
 void main(){vec3 c=mix(vec3(.98,.62,.80),vec3(1.,.93,.96),smoothstep(.02,.24,vP.y));c=mix(c,vec3(.80,.74,1.),step(.5,fract(vS*37.)));float on=max(uNight,max(uDusk*.75,uDawn*.3)),fl=.9+.1*sin(uClock*7.+vS*99.);vec3 day=c*(.72+1.1*vP.y),night=c*vec3(.14,.13,.24)+c*vec3(1.7,.78,.30)*fl*(1.15-3.*vP.y);
  if(vF>.5){day=vec3(1.,.90,.68);night=vec3(3.,1.9,.8)*fl;}gl_FragColor=vec4(misty(mix(day,night,on),distance(vAt,uEye)),1.);}`,
@@ -1170,16 +1277,58 @@ void main(){vec3 n=normalize(vN),v=normalize(uEye-vAt);float up=.5+.5*n.y,sp=pow
   const now = [1, 1, 1, 1, 1],
     still = { now, restless: false, begin() {}, skip() {}, rest() {}, update() {}, gust: 0 };
   const mists = [0xd6d0ee, 0xd9a08c, 0x12132a, 0xf0d6cf].map((c) => new T.Color(c));
+  const stir = createStir();
+  // 離草地邊緣多遠，負的在草裡。和 meadow() 一樣，少了邊緣零碎的起伏。
+  const edge = (x, z) => {
+    const unit = WIDE / SIZE,
+      paved = (plan[min(SIZE - 1, max(0, floor(z / unit + SIZE / 2))) * SIZE + min(SIZE - 1, max(0, floor(x / unit + SIZE / 2)))] / 255 - 0.5) * 60,
+      m = span(x, z) / RING;
+    return max(1.5 - (0.5 - abs(m - floor(m) - 0.5)) * RING, 1.3 - paved);
+  };
+  const wet = (x, z) => (hypot(x, z) > gate ? 0 : wadeAt(x, z, edge(x, z)));
   return {
     root,
     meshes,
+    wet,
+    // 每一幀都記下腳步，花才跟得上人。回傳剛踩下去的那一步。
+    tread(dt, hero) {
+      const low = hero && hero.y < 1.2 && !hero.high ? hero : null,
+        trod = stir.update(dt, low, low ? wet(low.x, low.z) : 0);
+      if (hero) u.uHero.value.set(hero.x, hero.y, hero.z, low ? 1 : 0.4);
+      else u.uHero.value.w = 0;
+      stir.steps.forEach((q, i) => {
+        u.uStep.value[i].set(q.x, q.z, q.push, i ? q.age : min(1, stir.speed / 2));
+        u.uPace.value[i] = q.born;
+      });
+      stir.rings.forEach((q, i) => u.uRing.value[i].set(q.x, q.z, q.age, q.size));
+      u.close.visible = !!low;
+      u.kick.visible = stir.busy;
+      return trod && { ...trod, bloom: hypot(low.x, low.z) < gate && edge(low.x, low.z) < -0.4 };
+    },
     bloom: still,
     shade: 1,
-    reflect() {},
+    // 水面映出上一幀的畫面：房子、樹和花冠都在裡面。memory 為 null 時只用算出來的花冠。
+    reflect(memory) {
+      u.uPastOn.value = +!!memory;
+      if (!memory) return;
+      u.uPast.value = memory.texture;
+      u.uPastView.value.copy(memory.view);
+    },
     // hour：0 白天、1 日暮、2 夜。marks 是打通的境，cleared 是這一層打完了沒有，ring(k) 敲第 k 個音。
-    update(dt, { camera, hour = 0, marks = [], order = [], cleared = false, ring, dawn = false }) {
+    update(dt, { camera, hero = null, others = [], hour = 0, marks = [], order = [], cleared = false, ring, dawn = false }) {
       u.uClock.value += dt;
       u.uEye.value.copy(camera.position);
+      // 觀測模式和屋子裡沒有人踩花。
+      if (!hero) {
+        stir.update(0, null);
+        u.uHero.value.w = 0;
+        u.close.visible = u.kick.visible = false;
+      }
+      if (u.uNight.value + u.uDusk.value > 0.01) {
+        // 人和附近的路人都要讓。
+        const bodies = hero ? [{ x: hero.x, y: hero.y, z: hero.z, speed: stir.speed }, ...others] : others;
+        if (u.shy.update(dt, u.uClock.value, camera.position, bodies)) for (const k of ['off', 'dash']) u.fireflies[0].geometry.attributes[k].needsUpdate = true;
+      }
       u.uSun.value.copy(light.sun.position).sub(light.sun.target.position).normalize();
       if (u.uSun.value.y < 0.24) u.uSun.value.setY(0.24).normalize();
       if (hour === 1) u.uSun.value.set(sin(step) * 0.93, 0.3, -cos(step) * 0.93).normalize();

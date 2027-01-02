@@ -105,6 +105,16 @@ export function createCraftSounds(host) {
     setTimeout(() => pan.disconnect(), (end + 0.3) * 1000);
   }
   return {
+    // 踩進花叢是沙沙聲，踩進水裡是嘩啦聲。走得越快越響。
+    step({ wade, bloom, speed }) {
+      const ctx = host.audio();
+      if (!ctx || ctx.state !== 'running' || !bus || !hush) return;
+      const k = min(1, 0.35 + speed / 8),
+        side = random() * 0.3 - 0.15,
+        slip = 0.9 + 0.25 * random();
+      if (wade > 0.03) say(ctx, [rub(0, 420 * slip, 1500 * slip, 0.8, 0.2, 0.5 * k), rub(0.07, 2400 * slip, 900, 1.2, 0.26, 0.22 * k), hit(0.05 + 0.06 * random(), 760 * slip, [[1, 0.05, 0.07]], k)], 0.5, side);
+      else if (bloom) say(ctx, [rub(0, 2600 * slip, 4300 * slip, 0.7, 0.17, 0.2 * k), rub(0.09, 3600 * slip, 2300, 0.9, 0.2, 0.12 * k)], 0.5, side);
+    },
     // at 是人站的地方，yaw 是鏡頭朝哪裡，dark 是不是入夜。
     update(at, yaw, dark) {
       const ctx = host.audio();

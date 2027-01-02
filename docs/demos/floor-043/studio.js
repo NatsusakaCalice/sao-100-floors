@@ -708,6 +708,9 @@ export function studio(renderer, world, footY, crowd) {
     get rested() {
       return blendIn.rested;
     },
+    get memory() {
+      return blendIn.memory;
+    },
     // 間接光還在漸變，要接著畫。
     get restless() {
       return restless;
