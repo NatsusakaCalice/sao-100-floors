@@ -1,7 +1,8 @@
-// 第 10 層主角控制器：載入合規 hero_kirito_floor001（身高 1.74 m，對齊 VISUAL_BENCHMARK_SPEC.md）
+// 第 10 層主角控制器：載入合規共用 hero_kirito（46 骨，身高 1.74 m，對齊 VISUAL_BENCHMARK_SPEC.md）
 // 主角補光／輪廓光由 js/visuals/pbr-materials.js 透過 bindHero(group) 統一管理，避免重複補光。
 import * as THREE from 'three';
-import { loadModelFromUrl } from '../../../../shared/models/rig-loader.js';
+import { loadKiritoAvatar } from '../../../../shared/avatar/kirito-rig.js';
+import { downscaleObjectMaps } from '../content/char-budget.js';
 
 export function createPlayer(scene, world, { isPhone = false, onAvatarReady } = {}) {
   const group = new THREE.Group();
@@ -45,24 +46,57 @@ export function createPlayer(scene, world, { isPhone = false, onAvatarReady } = 
   let avatar = null;
 
   async function loadAvatar() {
-    const url = isPhone
-      ? '../../shared/models/players/hero_kirito_floor001_low.glb'
-      : '../../shared/models/players/hero_kirito_floor001.glb';
+    // 共用 hero_kirito（46 骨綁定骨架）：與第 27 層相同，各裝置皆載入 hero_kirito_low.glb
+    //（同剪影、512px 貼圖，避免完整版 2K 貼圖吃掉貼圖記憶體預算），動作由共用 kirito-anims.glb 驅動。
+    const playerUrl = new URL('../../../../shared/models/players/hero_kirito_low.glb', import.meta.url).href;
     try {
-      const av = await loadModelFromUrl(url, { targetHeight: 1.74, role: 'player' });
-      if (!av || !av.group) throw new Error('hero_kirito_floor001 returned empty group');
+      const av = await loadKiritoAvatar({
+        playerUrl,
+        targetHeight: 1.74,
+        role: 'player',
+        form: 'relaxed',
+        weaponPreset: null,
+        offhandPreset: null,
+        enableFallback: false,
+        frustumCulled: false,
+      });
+      if (!av || !av.group || av.rigMode !== '46-bone') throw new Error('hero_kirito returned empty or unrigged group');
       avatar = av;
       av.group.name = 'hero-kirito-010';
-      av.group.traverse((o) => { if (o.isMesh) o.frustumCulled = false; });
+      av.group.traverse((o) => {
+        if (!o.isMesh) return;
+        o.frustumCulled = false;
+        o.castShadow = true;
+        o.receiveShadow = true;
+      });
+      if (isPhone) downscaleObjectMaps(av.group, 512);
       group.add(av.group);
+      groundHero();
       fallbackMesh.visible = false;
-      document.documentElement.dataset.sharedAvatar010 = 'loaded:hero-kirito-floor001:1.74m';
+      document.documentElement.dataset.sharedAvatar010 = 'loaded:hero-kirito-low:1.74m:' + av.rigMode;
       onAvatarReady?.(av.group);
     } catch (err) {
-      console.error('[floor-010] hero_kirito_floor001 load failed:', err);
+      console.error('[floor-010] hero_kirito load failed:', err);
       document.documentElement.dataset.sharedAvatar010 = 'fallback';
       fallbackMesh.visible = true;
     }
+  }
+
+  // 以骨架姿勢後的實際網格邊界把腳底貼齊 Y=0
+  function groundHero() {
+    if (!avatar?.group) return;
+    const box = new THREE.Box3();
+    avatar.group.updateWorldMatrix(true, true);
+    avatar.group.traverse((o) => {
+      if (!o.isSkinnedMesh) return;
+      o.skeleton?.update?.();
+      o.computeBoundingBox();
+      if (o.boundingBox) box.union(o.boundingBox.clone().applyMatrix4(o.matrixWorld));
+    });
+    if (box.isEmpty() || !Number.isFinite(box.min.y)) return;
+    const parentY = group.getWorldPosition(new THREE.Vector3()).y;
+    avatar.group.position.y -= (box.min.y - parentY);
+    avatar.group.updateWorldMatrix(true, true);
   }
 
   function syncTransform() {
@@ -92,7 +126,8 @@ export function createPlayer(scene, world, { isPhone = false, onAvatarReady } = 
 
     let tvx = 0, tvz = 0;
     if (moveVec && moveVec.mag > 0.08) {
-      const sp = state.dodgeT > 0 ? 12.5 : 7.5;
+      const sprinting = !!(moveVec && moveVec.sprint);
+      const sp = state.dodgeT > 0 ? 12.5 : (sprinting ? 7.5 : 4.5);
       const sin = Math.sin(state.yaw), cos = Math.cos(state.yaw);
       tvx = (-moveVec.x * cos - moveVec.z * sin) * sp;
       tvz = (moveVec.x * sin - moveVec.z * cos) * sp;
@@ -108,8 +143,12 @@ export function createPlayer(scene, world, { isPhone = false, onAvatarReady } = 
       else state.vz = 0;
     }
 
+    const sprinting = !!(moveVec && moveVec.sprint);
+    const moveMag = moveVec && Number.isFinite(moveVec.mag) ? Math.min(1, Math.max(0, moveVec.mag)) : 0;
+    // kirito-rig: Walk >= 0.06, Run >= 0.48, Sprint >= 0.96. Keep walk/run below the hunched Sprint clip.
+    const poseSpeed = (sprinting ? 0.78 : 0.35) * moveMag;
     const speedNorm = Math.min(1, Math.hypot(state.vx, state.vz) / 7.5);
-    state.running = speedNorm > 0.55;
+    state.running = sprinting && moveMag > 0.08;
     state.noise = state.atkT > 0 ? 1.0 : state.running ? 0.85 : speedNorm > 0.08 ? 0.45 : 0.15;
 
     syncTransform();
@@ -118,7 +157,8 @@ export function createPlayer(scene, world, { isPhone = false, onAvatarReady } = 
       const attackType = state.parryT > 0 ? 'parry' : state.atkT > 0 ? (state.burstT > 5.2 ? 'skill' : 'attack') : 'none';
       const attackProg = state.atkT > 0 ? Math.max(0, Math.min(1, 1 - state.atkT / 0.7)) : 0;
       avatar.updatePose({
-        speed: speedNorm,
+        dt,
+        speed: poseSpeed,
         walkPhase: state.time * (4 + speedNorm * 5),
         time: state.time,
         combatReady: state.atkT > 0 || world.zoneAt(state.px, state.pz) === 'boss_arena',
