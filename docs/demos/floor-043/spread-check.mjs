@@ -3,10 +3,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createDuel } from './duel.js';
 import { entrance, planOf, respawn, wilds } from './duel-plan.js';
-import { again, call, centreOf, clearOf, gapAt, herds, order, place } from './spread-plan.js';
+import { trail } from './field-plan.js';
+import { corner, step } from './layout.js';
+import { again, call, centreOf, clearOf, herds, order, place, trodden } from './spread-plan.js';
 import { zoneOf } from './walk.js';
 
-const { hypot, atan2, sin, cos, PI } = Math;
+const { hypot, atan2, sin, cos, max, min, PI } = Math;
 const apart = (a, b) => hypot(a.x - b.x, a.z - b.z);
 const rules = JSON.parse(readFileSync(new URL('../../shared/stats/stats-rules.json', import.meta.url)));
 const dice = (s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
@@ -18,9 +20,9 @@ for (const g of herds) {
     const c = centreOf(g, t);
     assert.equal(zoneOf({ x: c.x + m.dx, z: c.z + m.dz }), g.zone, g.id);
   }
-  const r = hypot(g.x, g.z);
-  for (const o of herds) if (o !== g && o.zone === g.zone) assert(apart(o, g) > (gapAt(r) + gapAt(hypot(o.x, o.z))) / 2 - 12, `${g.id} ${o.id}`);
-  for (const q of wilds) if (zoneOf(q) === g.zone && !planOf(q.kind).boss) assert(apart(g, q) > 90, `${g.id} 太靠近 ${q.id}`);
+  // 巡邏的圈子也不相碰。
+  for (const o of herds) if (o !== g && o.zone === g.zone) assert(apart(o, g) > max(54, g.round + o.round), `${g.id} ${o.id}`);
+  for (const q of wilds) if (zoneOf(q) === g.zone && !planOf(q.kind).boss) assert(apart(g, q) > 40, `${g.id} 太靠近 ${q.id}`);
   assert(apart(g, entrance) > 60);
   for (const m of g.members) {
     assert(!ids.has(m.id), m.id);
@@ -33,9 +35,47 @@ for (const [id, list] of Object.entries(tally)) {
   const n = list.reduce((s, g) => s + g.members.length, 0),
     near = list.filter((g) => hypot(g.x, g.z) < 1700).length / 1,
     bigs = list.filter((g) => g.big);
-  assert(list.length >= 80 && n >= 100 && n <= 460, `${id} ${list.length} 群 ${n} 隻`);
+// 玩家走了一路都沒看到野怪，所以由原本每片 80 到 100 群加密。同時在場的上限另外檢查。
+  assert(list.length >= 250 && list.length <= 420 && n >= 450 && n <= 1600, `${id} ${list.length} 群 ${n} 隻`);
   assert(bigs.length >= 6 && bigs.every((g) => hypot(g.x, g.z) > 1480), id + ' 精英只在深處');
   assert(near >= 4, id + ' 靠近城的地方也要遇得到');
+}
+
+// 從花門走出去，不管沿著小路還是走兩旁，很快就看得到，也不會走很久都沒有。
+for (const [i, id] of order.entries()) {
+  const beasts = herds.filter((g) => g.zone === id).flatMap((g) => g.members.map((m) => ({ x: g.x + m.dx, z: g.z + m.dz })));
+  for (const side of [null, -60, 90]) {
+    let close = 0,
+      steps = 0,
+      bare = 0,
+      first = null;
+    for (let r = corner + 60; r < 2100; r += 4) {
+      const at = place(i, side === null ? trail(i, r) : side * min(1, (r - corner) / 90), r),
+        d = min(...beasts.map((q) => apart(q, at)));
+      steps++;
+      if (d < 50) {
+        close++;
+        bare = 0;
+        first ??= r - corner;
+      } else bare += 4;
+      assert(bare < 200, `${id} 有一段 200 公尺看不到野怪`);
+    }
+    assert(close / steps > 0.6 && first < 240, `${id} ${side} ${close / steps} ${first}`);
+  }
+}
+
+// 花只在野怪窩著和巡邏的地方變稀，其他地方整片不動。
+for (const [i, id] of order.entries()) {
+  let worn = 0,
+    all = 0;
+  for (let r = corner + 200; r < 1900; r += 7) for (let x = -250; x <= 250; x += 7) (all++, (worn += 1 - trodden(i, x, r)));
+  assert(worn / all > 0.002 && worn / all < 0.09, `${id} 踩稀了 ${((100 * worn) / all).toFixed(1)}%`);
+  for (const g of herds.filter((o) => o.zone === id).slice(0, 60)) {
+    const a = (i + 0.5) * step,
+      x = g.x * cos(a) + g.z * sin(a) + g.round,
+      r = g.x * sin(a) - g.z * cos(a);
+    assert(trodden(i, x, r) < 0.5, g.id);
+  }
 }
 
 // 每片花海由城門往外直走一趟：同時在場的不超過上限，走遠就收起來，路上遇得到好幾群。
@@ -100,14 +140,14 @@ for (const [i, id] of order.entries()) {
 // 獵犬整隊在走，石頭擋住的地方不走進去。
 {
   const g = herds.find((o) => o.zone === 'F08' && !o.big),
-    duel = createDuel({ level: 60, rules, camp: [], herds: [g], roll: dice(9), solid: (p) => hypot(p.x - g.x, p.z - g.z) < 30 }),
-    at = { x: g.x + 120 * sin(1), y: 0, z: g.z + 120 * cos(1) };
+    duel = createDuel({ level: 60, rules, camp: [], herds: [g], roll: dice(9), solid: (p) => hypot(p.x - g.x, p.z - g.z) < 20 }),
+    at = { x: g.x + 85 * sin(1), y: 0, z: g.z + 85 * cos(1) };
   duel.step(0.5, at, { facing: null });
   const was = duel.foes.map((q) => [q.x, q.z]);
   let far = 0;
   for (let n = 0; n < 1800; n++) {
     duel.step(1 / 30, at, { facing: null });
-    for (const q of duel.foes) assert(hypot(q.x - g.x, q.z - g.z) > 29, '走進石頭裡');
+    for (const q of duel.foes) assert(hypot(q.x - g.x, q.z - g.z) > 19, '走進石頭裡');
     far = Math.max(far, ...duel.foes.map((q, k) => hypot(q.x - was[k][0], q.z - was[k][1])));
   }
   assert(far > 30, '巡邏只走了 ' + far.toFixed(0) + ' 公尺');
