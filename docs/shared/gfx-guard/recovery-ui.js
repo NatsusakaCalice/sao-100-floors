@@ -53,6 +53,7 @@ export function createRecoveryUi(doc, reload, lobby) {
 
   function hide(restoreFocus = false) {
     if (!dialog) return;
+    dialog.close?.();
     dialog.remove();
     dialog = null;
     message = null;

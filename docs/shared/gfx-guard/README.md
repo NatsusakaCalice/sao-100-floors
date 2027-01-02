@@ -45,7 +45,9 @@ raf = requestAnimationFrame(frame);
 
 - 先掛上仍會使用的下一區，再呼叫 `gfx.disposeSubtree(oldZone)`。舊區從父節點移除。工具掃描目前場景剩餘的節點，保留它們還在使用的幾何、材質、貼圖與其依賴。場景外保留的下一區可透過 `{ liveRoots: [nextZone] }` 傳入。
 - 共用快取、角色資源及跨場景材質用 `gfx.protect(...values)`、建立時的 `keep`，或 `userData.persistent = true` 標示。快取擁有者負責最後一次釋放。常駐節點要換區時由樓層先移到持續存在的父節點。
-- 未掛在場景樹的專用材質、RenderTarget 和其他可釋放物件用 `gfx.track(value)` 登記。材質陣列、shader uniforms、場景背景及環境貼圖會一併查找。RenderTarget 要登記目標物件本身。`composer` 應擁有自己的內部 buffers，個別 pass 依其所有權登記，避免兩邊都清理同一個 pass。
+- 未掛在場景樹的專用材質、RenderTarget 和其他可釋放物件用 `gfx.track(value)` 登記，離開整層時釋放。登記期間，它引用的貼圖也受保護。只屬於某一區的資源在換區時傳 `gfx.disposeSubtree(oldZone, { resources: [value] })`，一併取消登記並釋放。所有權交給別處時用 `gfx.untrack(value)`，只取消登記。
+- 材質陣列、shader uniforms、場景背景及環境貼圖會一併查找。用 `onBeforeCompile` 注入的貼圖，把 uniforms 放在 `material.userData.uniforms` 或 `material.userData.shader` 才找得到。RenderTarget 要登記目標物件本身。`composer` 應擁有自己的內部 buffers，個別 pass 依其所有權登記，避免兩邊都清理同一個 pass。
+- 場景節點自帶 `dispose()` 時會一併呼叫，例如 `BatchedMesh`、水面與反射面。自訂的 `dispose()` 只應釋放節點自己的資源，工具無法得知它內部動了哪些共用貼圖。燈光例外，陰影貼圖由工具逐一核對持有者。
 - 預設關閉所擁有貼圖的 `ImageBitmap`。若其他頁內快取仍會使用底圖，先保護它，或在建立時傳 `closeImageBitmaps: false`，由快取負責關閉。
 - `gfx.signal` 在離場時中止。載入器不支援 `AbortSignal` 時，回呼要先判斷 `gfx.signal.aborted`，並用 `disposeObjectSubtree(result.scene, { keep })` 處理此時才抵達的模型，避免重新掛到舊場景。
 
@@ -58,7 +60,9 @@ raf = requestAnimationFrame(frame);
 | `low` | 1 | 關閉陰影，旁路可選的 composer |
 | `safe` | 0.75 | 關閉陰影，旁路可選的 composer |
 
-以現有 WebGL context 和可用裝置資訊選檔。偵測到軟體渲染時採 `safe`，其餘可用 `?gfx=high|medium|low|safe` 或 `setPreference(tier)` 指定。用 `setPreference(null)` 恢復自動；網址參數仍有效。需要控制粒子時可讀取 `gfx.config.particleScale`。
+以現有 WebGL context 和可用裝置資訊選檔。網址的 `?gfx=high|medium|low|safe` 優先於一切，供無顯示卡的自動化測試強制開啟陰影與後處理。沒有網址參數時，偵測到軟體渲染一律採 `safe`，其餘用 `setPreference(tier)` 指定，`setPreference(null)` 恢復自動。需要控制粒子時可讀取 `gfx.config.particleScale`。
+
+跨過陰影開關的換檔會釋放燈光的陰影貼圖，並讓場景內與已登記的受光材質重新編譯，當下可能頓一下。沒掛在場景上又編譯過的區域要先用 `gfx.track(zone)` 登記，才會一起更新。樓層若自行讀取 `light.shadow.map.texture`，低檔時它是 `null`，先看 `gfx.config.enableShadows`。
 
 自動檔位在平均低於 22 FPS 持續約 4 秒後降一檔，兩次降檔至少間隔 30 秒。已使用 S25 動態解析度時傳 `dynres`，並在既有解析度函式把基準 DPR 先經 `gfx.pixelRatio()` 再乘上 `dynres.scale`。動態解析度到下限後才開始監測。刻意限幀或處於載入畫面時呼叫 `beginFrame(now, false)` 暫停測速。
 

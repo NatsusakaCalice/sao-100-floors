@@ -87,7 +87,7 @@ function mockCanvas(search = '') {
 
 const gpu = (name) => ({ getExtension: () => null, getParameter: () => name });
 
-test('安全檔限制 DPR、停用陰影並旁路 composer，軟體渲染一律用安全檔', () => {
+test('安全檔限制 DPR、停用陰影並旁路 composer，網址參數優先於設定', () => {
   const { canvas } = mockCanvas('?gfx=safe');
   const calls = [];
   const renderer = resource({
@@ -110,6 +110,115 @@ test('安全檔限制 DPR、停用陰影並旁路 composer，軟體渲染一律�
   assert.equal(composer.disposals, 1);
   assert.equal(renderer.disposals, 1);
   assert.deepEqual(calls, [null, 'renderer', 'release']);
+});
+
+test('軟體渲染擋下玩家設定，只有網址參數能強制指定', () => {
+  const plain = createGfxGuard({ canvas: mockCanvas().canvas, gl: gpu('SwiftShader'), tier: 'high' });
+  assert.equal(plain.tier, 'safe');
+  plain.setPreference('medium');
+  assert.equal(plain.tier, 'safe');
+  const forced = createGfxGuard({ canvas: mockCanvas('?gfx=high').canvas, gl: gpu('SwiftShader'), tier: 'low' });
+  assert.equal(forced.tier, 'high');
+  plain.destroy();
+  forced.destroy();
+});
+
+test('帶有 dispose 的場景節點會自行釋放，燈光不會連帶銷毀仍在使用的陰影貼圖', () => {
+  const buffer = resource({ isWebGLRenderTarget: true });
+  const water = resource({ dispose() { this.disposals++; buffer.dispose(); } });
+  const map = resource({ isWebGLRenderTarget: true });
+  const shadow = { map };
+  const sun = resource({ isLight: true, shadow, dispose() { this.disposals++; shadow.map.dispose(); } });
+  const old = group(water, sun);
+  const gfx = createGfxGuard({ scene: group(old) });
+  gfx.protect(map);
+  assert.equal(gfx.disposeSubtree(old).other, 1);
+  assert.equal(water.disposals, 1);
+  assert.equal(buffer.disposals, 1);
+  assert.equal(sun.disposals, 0);
+  assert.equal(map.disposals, 0);
+  gfx.destroy();
+});
+
+test('BatchedMesh 只釋放一次，樓層先釋放過也不報錯', () => {
+  const batched = () => resource({
+    isBatchedMesh: true, _matricesTexture: resource({ isTexture: true }), _indirectTexture: resource({ isTexture: true }), _colorsTexture: null,
+    dispose() {
+      this.disposals++;
+      this._matricesTexture.dispose();
+      this._matricesTexture = null;
+    },
+  });
+  const fresh = batched();
+  const gone = batched();
+  const matrices = fresh._matricesTexture;
+  gone.dispose();
+  const errors = [];
+  const stats = disposeObjectSubtree(group(fresh, gone), { onError: (error) => errors.push(error) });
+  assert.deepEqual(errors, []);
+  assert.equal(stats.other, 1);
+  assert.equal(matrices.disposals, 1);
+  assert.equal(gone.disposals, 1);
+});
+
+test('材質 userData 裡的 uniforms 一併清理，略過 Three.js 填入的環境與陰影貼圖', () => {
+  const noise = resource({ isTexture: true });
+  const moss = resource({ isTexture: true });
+  const environment = resource({ isTexture: true });
+  const shade = resource({ isTexture: true });
+  const material = resource({ isMaterial: true, userData: {
+    uniforms: { noise: { value: noise } },
+    shader: { uniforms: { moss: { value: moss }, envMap: { value: environment }, directionalShadowMap: { value: [shade] } } },
+  } });
+  assert.equal(disposeObjectSubtree(group({ material })).textures, 2);
+  assert.deepEqual([noise, moss, environment, shade].map((value) => value.disposals), [1, 1, 0, 0]);
+});
+
+test('切換陰影時放掉陰影貼圖並重編受光材質，恢復時重畫靜態陰影', () => {
+  const make = (tags) => Object.defineProperty(resource({ isMaterial: true, version: 0, ...tags }), 'needsUpdate', {
+    set(value) { if (value) this.version++; },
+  });
+  const stone = make({ isMeshStandardMaterial: true });
+  const spare = make({ isMeshLambertMaterial: true });
+  const sky = make({ isMeshBasicMaterial: true });
+  const map = resource({ isWebGLRenderTarget: true });
+  const mapPass = resource({ isWebGLRenderTarget: true });
+  const baked = resource({ isWebGLRenderTarget: true });
+  const sun = { isLight: true, shadow: { map, mapPass, autoUpdate: false, needsUpdate: false } };
+  const lamp = { isLight: true, shadow: { map: baked, mapPass: null } };
+  const renderer = resource({ shadowMap: { enabled: true, autoUpdate: false, needsUpdate: false } });
+  const scene = group({ material: [stone, sky] }, sun, lamp);
+  const gfx = createGfxGuard({ canvas: mockCanvas().canvas, renderer, scene, gl: gpu('NVIDIA'), tier: 'high', resources: [spare], keep: [baked] });
+  gfx.setPreference('medium');
+  assert.deepEqual([stone.version, spare.version, sky.version], [0, 0, 0]);
+  gfx.setPreference('low');
+  assert.equal(renderer.shadowMap.enabled, false);
+  assert.deepEqual([map.disposals, mapPass.disposals, baked.disposals], [1, 1, 0]);
+  assert.deepEqual([sun.shadow.map, sun.shadow.mapPass, lamp.shadow.map], [null, null, baked]);
+  assert.deepEqual([stone.version, spare.version, sky.version], [1, 1, 0]);
+  gfx.setPreference('safe');
+  assert.equal(stone.version, 1);
+  gfx.setPreference('high');
+  assert.deepEqual([stone.version, spare.version, sky.version], [2, 2, 0]);
+  assert.equal(renderer.shadowMap.needsUpdate, true);
+  assert.equal(sun.shadow.needsUpdate, true);
+  gfx.destroy();
+});
+
+test('區域專用資源可以隨換區回收，untrack 只取消登記', () => {
+  const map = resource({ isTexture: true });
+  const spare = resource({ isMaterial: true, map });
+  const target = resource({ isWebGLRenderTarget: true });
+  const handed = resource({ isMaterial: true });
+  const old = group({ material: resource({ isMaterial: true, map }) });
+  const gfx = createGfxGuard({ scene: group(old) });
+  [spare, target, handed].forEach((value) => gfx.track(value));
+  gfx.untrack(handed);
+  const stats = gfx.disposeSubtree(old, { resources: [spare, target] });
+  assert.deepEqual([stats.materials, stats.textures, stats.targets], [2, 1, 1]);
+  assert.deepEqual([map.disposals, spare.disposals, target.disposals], [1, 1, 1]);
+  gfx.destroy();
+  assert.deepEqual([map.disposals, spare.disposals, target.disposals, handed.disposals], [1, 1, 1, 0]);
 });
 
 test('動態解析度到底後才降檔，限幀不採樣且降檔有冷卻時間', () => {

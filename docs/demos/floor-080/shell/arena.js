@@ -277,7 +277,7 @@ export async function mount(host, services, context) {
   return {
     focus: () => canvas.focus({ preventScroll: true }),
     debug: () => ({
-      pixelRatio: applied.pixelRatio, gfxTier: gfx.tier, gfxState: gfx.state, gfxCleanup: cleanup,
+      pixelRatio: applied?.pixelRatio, gfxTier: gfx.tier, gfxState: gfx.state, gfxCleanup: cleanup,
       loop: ownLoop ? 'own' : 'shell', memory: { ...renderer.info.memory }, programs: renderer.info.programs?.length ?? 0,
       sp: sta.sp, hits, menuSkippedFrames: menuSkipped,
       pos: pos.toArray().map((n) => +n.toFixed(2)), held: { ...held },

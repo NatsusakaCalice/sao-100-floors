@@ -1,5 +1,5 @@
 import { createRecoveryUi } from './recovery-ui.js';
-import { disposeObjectSubtree } from './resources.js';
+import { disposeObjectSubtree, resetShadows } from './resources.js';
 
 export { disposeObjectSubtree } from './resources.js';
 
@@ -70,12 +70,19 @@ export function createGfxGuard({
   });
 
   function selectTier() {
-    if (hardwareTier === 'safe') return 'safe';
-    return forced ?? preference ?? hardwareTier;
+    // 網址參數供測試強制指定；玩家的畫質設定不能越過軟體渲染的保護。
+    if (forced) return forced;
+    return hardwareTier === 'safe' ? 'safe' : preference ?? hardwareTier;
   }
 
   function applyShadows() {
-    if (renderer?.shadowMap) renderer.shadowMap.enabled = !!originalShadows && TIER_PRESETS[tier].enableShadows;
+    const shadows = renderer?.shadowMap;
+    const enabled = !!originalShadows && TIER_PRESETS[tier].enableShadows;
+    if (!shadows || shadows.enabled === enabled) return;
+    shadows.enabled = enabled;
+    // 關閉 autoUpdate 的靜態陰影也要重畫一次。
+    if (enabled) shadows.needsUpdate = true;
+    resetShadows([scene, ...extra, ...protectedResources], { enabled, keep: protectedResources });
   }
 
   function setTier(next, reason) {
@@ -166,8 +173,14 @@ export function createGfxGuard({
     return true;
   }
 
-  function disposeSubtree(root, { keep: localKeep = [], liveRoots = [] } = {}) {
+  function untrack(...values) {
+    for (const value of values) extra.delete(value);
+  }
+
+  function disposeSubtree(root, { keep: localKeep = [], liveRoots = [], resources: retired = [] } = {}) {
+    untrack(...retired);
     return disposeObjectSubtree(root, {
+      resources: retired,
       keep: [...protectedResources, ...localKeep], liveRoots: [scene, ...extra, ...liveRoots],
       closeImageBitmaps, onError, released,
     });
@@ -238,6 +251,7 @@ export function createGfxGuard({
     },
     protect(...values) { if (state !== 'disposed') for (const value of values) protectedResources.add(value); },
     track(value) { if (state !== 'disposed') extra.add(value); return value; },
+    untrack,
     disposeSubtree,
     destroy,
   };

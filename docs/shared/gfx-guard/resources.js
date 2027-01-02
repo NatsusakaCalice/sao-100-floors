@@ -1,5 +1,7 @@
 const object = (value) => value !== null && typeof value === 'object';
 const list = (value) => Array.isArray(value) ? value : [value];
+// onBeforeCompile 拿到的 uniforms 混有 Three.js 每幀填入的環境、燈光與陰影貼圖，這些不屬於材質。
+const RENDERER_UNIFORM = /^(?:envMap|ltc_[12]|spotLightMap|transmissionSamplerMap|\w+ShadowMap)$/;
 
 // 收集所有權；材質參照貼圖，RenderTarget、骨架與實例網格則可能自行釋放附屬資源。
 function collect(roots, omit = null) {
@@ -43,6 +45,21 @@ function collect(roots, omit = null) {
       else texture(slot);
     }
     uniform(value.uniforms);
+    uniform(value.userData?.uniforms);
+    for (const [name, entry] of Object.entries(value.userData?.shader?.uniforms ?? {})) {
+      if (!RENDERER_UNIFORM.test(name)) uniform(entry);
+    }
+  }
+
+  // 水面、反射面等擴充節點用自己的 dispose() 釋放內部緩衝。
+  function node(value) {
+    // 燈光的 dispose() 會直接銷毀陰影貼圖，改由下方逐一核對持有者。
+    if (value.isLight) return;
+    // BatchedMesh 釋放後內部貼圖是 null，再呼叫一次會丟錯。
+    if (value.isBatchedMesh && value._matricesTexture === null) return;
+    if (!remember(value, 'other')) return;
+    if (value.isInstancedMesh) attachments(value, [value.morphTexture]);
+    if (value.isBatchedMesh) attachments(value, [value._matricesTexture, value._indirectTexture, value._colorsTexture]);
   }
 
   function target(value) {
@@ -69,7 +86,7 @@ function collect(roots, omit = null) {
       texture(item.background);
       texture(item.environment);
       if (remember(item.skeleton, 'other')) attachments(item.skeleton, [item.skeleton.boneTexture]);
-      if (item.isInstancedMesh && remember(item, 'other')) attachments(item, [item.morphTexture]);
+      node(item);
       target(item.shadow?.map);
       target(item.shadow?.mapPass);
       for (const child of item.children ?? []) todo.push(child);
@@ -78,6 +95,26 @@ function collect(roots, omit = null) {
     }
   }
   return { resources, owned, persistent, visited };
+}
+
+// 和 Three.js 判斷材質是否受光的條件相同，其餘材質的 shader 沒有陰影取樣。
+const lit = (value) => value.isMeshStandardMaterial || value.isMeshPhongMaterial || value.isMeshLambertMaterial ||
+  value.isMeshToonMaterial || value.isShadowMaterial || (value.isShaderMaterial && value.lights === true);
+
+// 執行中開關陰影時，已編譯的 shader 仍會取樣舊的陰影貼圖，要重新編譯並放掉貼圖。
+export function resetShadows(roots, { enabled = false, keep = new Set() } = {}) {
+  const { resources, persistent, visited } = collect(roots);
+  for (const { isLight, shadow } of visited) {
+    if (!isLight || !shadow) continue;
+    if (enabled) { shadow.needsUpdate = true; continue; }
+    for (const slot of ['map', 'mapPass']) {
+      const target = shadow[slot];
+      if (!target || keep.has(target) || persistent.has(target)) continue;
+      target.dispose();
+      shadow[slot] = null;
+    }
+  }
+  for (const [value, kind] of resources) if (kind === 'materials' && lit(value)) value.needsUpdate = true;
 }
 
 function images(tex) {
