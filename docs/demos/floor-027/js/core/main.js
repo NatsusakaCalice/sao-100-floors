@@ -256,7 +256,8 @@ function simplifyTemplateForPhone(root, targetTris) {
     bossMax: 46667,
     bossOn: false,
     ended: !!W.ended,
-    snow: SNOW_DEFAULT,
+    // Saved snow preference wins unless the URL explicitly asks (?snow=0 / ?snow=1).
+    snow: params.has('snow') ? params.get('snow') !== '0' : (typeof W.snow === 'boolean' ? W.snow : SNOW_DEFAULT),
     zone: ZONES[0],
     dialogOpen: false,
     menuOpen: false,
@@ -770,7 +771,7 @@ function simplifyTemplateForPhone(root, targetTris) {
   function renderMenu(tab) {
     if (tab === 'progress') {
       const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-      menu.render({ id: 'progress', html: '<section class="f27-progress"><p>目前區域：' + esc(state.zone.name) + '</p><p>' + esc(objectiveText()) + '</p><p><button type="button" data-action="f27-save">存檔</button></p><p id="menuSaveMsg"></p></section>' });
+      menu.render({ id: 'progress', html: '<section class="f27-progress"><p>目前區域：' + esc(state.zone.name) + '</p><p>' + esc(ctx.ui.objectiveOverride ?? objectiveText()) + '</p><p><button type="button" data-action="f27-save">存檔</button></p><p id="menuSaveMsg"></p></section>' });
     } else {
       menu.render({ id: 'settings', html: uiSkin.control() + settingsPanel(prefs) + '<section class="f27-progress"><button type="button" data-action="toggle-snow" aria-pressed="' + prefs.snow + '">雪景：' + (prefs.snow ? '開' : '關') + '</button></section>' });
       syncSettings(dialog, prefs);
@@ -996,7 +997,7 @@ function simplifyTemplateForPhone(root, targetTris) {
       object: boss.group,
       position: boss.pos,
       get hp() { return state.bossHp; },
-      setActive(on) { state.bossOn = !!on; ui.bossWrap.style.display = on ? 'block' : 'none'; },
+      setActive(on) { state.bossOn = !!on; ui.bossWrap.style.display = on && !sharedBossBar ? 'block' : 'none'; },
     },
     models,
     terrainHeight: getTerrainHeight,
@@ -1295,16 +1296,27 @@ function simplifyTemplateForPhone(root, targetTris) {
     return moveDir;
   }
 
+  const CLEARED_OBJECTIVE = '守望交接完成（通關）・第 28 層已解鎖';
+  function mainCleared(h) {
+    return !!(h?.quests?.main?.status === 'complete' || h?.flags?.flag_f027_vigil_handover
+      || h?.boss?.state === 'done' || state.ended || contentCtl?.boss?.state === 'done');
+  }
   function applyContentHud(h) {
     if (h.breath?.phaseName || h.breath?.phase) ui.phase.textContent = h.breath.phaseName ?? h.breath.phase;
     if (h.meters) {
       state.vibration = h.meters.vibration?.value ?? state.vibration;
       state.heat = h.meters.heat?.value ?? state.heat;
     }
-    if (h.trackedObjective?.objective) ctx.ui.objectiveOverride = h.trackedObjective.objective;
+    if (mainCleared(h)) ctx.ui.objectiveOverride = CLEARED_OBJECTIVE;
+    else if (h.trackedObjective?.objective) ctx.ui.objectiveOverride = h.trackedObjective.objective;
     if (h.zone?.name) ui.zone.textContent = h.zone.name;
+    // The shared boss bar carries the boss HP; the legacy #bossWrap only shows without it, and only in an active fight.
+    if (h.boss && h.boss.active && !mainCleared(h) && Number.isFinite(h.boss.hp)) {
+      ui.bossWrap.style.display = sharedBossBar ? 'none' : 'block';
+    } else if (contentCtl) {
+      ui.bossWrap.style.display = 'none';
+    }
     if (h.boss && Number.isFinite(h.boss.hp)) {
-      ui.bossWrap.style.display = 'block';
       const mx = h.boss.maxHp ?? h.boss.hpMax ?? state.bossMax;
       ui.bossFill.style.width = (100 * h.boss.hp / mx) + '%';
       ui.bossHp.textContent = Math.ceil(h.boss.hp) + ' / ' + Math.ceil(mx);
@@ -1419,8 +1431,9 @@ function simplifyTemplateForPhone(root, targetTris) {
         player.yaw += dy * Math.min(1, simDt * 12);
         speedNow = sp;
       }
-      const ground = collision.groundHeight(player.pos.x, player.pos.z, player.pos.y);
-      player.pos.y += (ground - player.pos.y) * Math.min(1, simDt * 18);
+      // No jump exists on this floor, so the player is always grounded: snap to the ground at the new (x, z)
+      // instead of easing, which lagged behind on steep downhill sprints.
+      player.pos.y = collision.groundHeight(player.pos.x, player.pos.z, player.pos.y);
     }
     player.speed = speedNow;
     playerRoot.position.copy(player.pos);
@@ -1628,7 +1641,9 @@ function simplifyTemplateForPhone(root, targetTris) {
 
     // HUD text
     const ph = phaseAt();
-    ui.phase.textContent = ph.name;
+    // Content owns the real 240 s breath cycle; the core 120 s clock is only a fallback without content.
+    const contentBreath = contentCtl?.getHudState?.()?.breath;
+    ui.phase.textContent = contentBreath?.phaseName ?? ph.name;
     ui.vib.textContent = Math.round(state.vibration);
     ui.heat.textContent = Math.round(state.heat);
     ui.vfill.style.width = state.vibration + '%';
@@ -1667,7 +1682,7 @@ function simplifyTemplateForPhone(root, targetTris) {
       hp: { now: player.hp, max: player.hpMax },
       sp: { now: 100, max: 100 },
       zone: state.zone.name,
-      env: { temperature: -3.5, snowfall: state.snow ? 0.85 : 0, visibility: 180, breath: phaseAt().name },
+      env: { temperature: -3.5, snowfall: state.snow ? 0.85 : 0, visibility: 180, breath: contentCtl?.breath?.getState?.()?.phaseName ?? phaseAt().name },
       boss: state.bossOn || bossState?.active ? { x: contentCtl?.boss?.pos?.x ?? boss.pos.x, z: contentCtl?.boss?.pos?.z ?? boss.pos.z, hp: bossState?.hp ?? state.bossHp, maxHp: bossState?.maxHp ?? state.bossMax } : undefined,
       bossHud: bossState?.active ? { hp: bossState.hp, maxHp: bossState.maxHp } : undefined,
       switchPrompt: bossState?.switchWindow,
