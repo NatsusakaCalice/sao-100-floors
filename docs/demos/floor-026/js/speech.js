@@ -4,6 +4,7 @@ import { say, getLanguage } from './text.js';
 
 export function createSpeech(box) {
   let left = 0, fades = 0, more = null;
+  new ResizeObserver(() => document.body.style.setProperty('--words', box.parentElement.offsetHeight + 'px')).observe(box.parentElement); // on a small screen a button makes room for them (style.css)
   const part = (tag, key) => { const n = document.createElement(tag); n.dataset.say = key; n.textContent = say(key); return n; }; // data-say: it changes language with the rest of the page
   const colon = document.createElement('span'); colon.className = 'heard'; colon.textContent = ': '; // so that a screen reader pauses after the name
   return {

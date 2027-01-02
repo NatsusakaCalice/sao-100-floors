@@ -3,7 +3,7 @@
 // Every sound is its own file, so each can stop on its own.
 import { BgmCrossfader } from '../../../shared/audio/bgm-player.js?v=1';
 import { createSharedSfx } from '../../../shared/audio/sfx-player.js';
-import { unlockOnTap, pauseInBackground } from '../../../shared/phone/sound.js?v=1';
+import { unlockOnTap, pauseInBackground, playWhenSilent } from '../../../shared/phone/sound.js?v=1';
 import { clamp, mix, smooth, distanceTo, southPath, northPath } from './land.js';
 import { TOWN, HOUSES, deck, toBox, toPaving } from './town-plan.js';
 import { createClosing } from './windows.js';
@@ -26,6 +26,21 @@ const STRIKES = [
 
 const porches = HOUSES.map(deck).filter(b => b?.floor), inTown = (x, z) => Math.hypot(x - TOWN.x, z - TOWN.z), CHOPPING = [92, 1112]; // somebody splits wood behind the last houses in the south-east
 
+/** An iPhone doesn't let a page set how loud an <audio> is: every tune would come at full strength, and cut instead of fading.
+    There its sound goes through the same mixer as everything else, which can. It takes the number at first, and puts it back to
+    1 a moment later, so that can't be tried out on the spot: what the device says it is counts too. */
+const probe = new Audio(); probe.volume = .5;
+const fixedVolume = () => probe.volume !== .5 || /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); // an iPad says it is a Mac
+class Tunes extends BgmCrossfader {
+  constructor(ctx, options) { super(options); this.ctx = ctx; }
+  _ensureElement(id) {
+    const had = this.elements.has(id), el = super._ensureElement(id); if (!el || had) return el;
+    if (!fixedVolume()) return el;
+    const gain = this.ctx.createGain(); let level = 0; gain.gain.value = 0; el.crossOrigin = 'anonymous'; el.src = this.trackUrls[id]; this.ctx.createMediaElementSource(el).connect(gain); gain.connect(this.ctx.destination);
+    Object.defineProperty(el, 'volume', { configurable: true, get: () => level, set: v => { level = v; gain.gain.setTargetAtTime(v, this.ctx.currentTime, .015); } }); return el;
+  }
+}
+
 export function createSound({ onChange, onFail }) {
   let ctx = null, out = null, meter = null, bgm = null, steps = null, base = LOCAL ? HERE : PROJECT, began = 0, on = true, wait = 0, failed = false, tune = null;
   let guitar = null, nextNote = 0, nextClink = 0, nextShutter = 0, flown = false, rung = 0;
@@ -34,7 +49,7 @@ export function createSound({ onChange, onFail }) {
 
   async function load(name) {
     const get = async from => { const r = await fetch(from + name + '.ogg'); if (!r.ok) throw new Error(`${r.status} ${name}`); return ctx.decodeAudioData(await r.arrayBuffer()); };
-    try { return await get(base); } catch (error) { if (base === PROJECT) throw error; base = PROJECT; return get(base); }
+    const from = base; try { return await get(from); } catch (error) { if (from === PROJECT) throw error; base = PROJECT; return get(PROJECT); } // many are asked for at once, and each may find out for itself
   }
   const closing = createClosing(); // shutters
   const file = name => { if (!files.has(name)) files.set(name, load(name).catch(error => { if (!failed) { failed = true; console.warn('A sound could not be loaded', error); onFail?.(); } files.delete(name); return null; })); return files.get(name); }; // one that failed is asked for again next time
@@ -80,6 +95,7 @@ export function createSound({ onChange, onFail }) {
   function start() { // called once you have come in; browsers allow sound only after a click or a key
     if (ctx) return;
     const Context = window.AudioContext ?? window.webkitAudioContext; if (!Context) return onFail?.();
+    playWhenSilent(); // the ringer switch of an iPhone would silence everything but the tunes
     ctx = new Context(); out = ctx.createGain(); out.gain.value = on ? db(LIFT) : 0;
     const guard = ctx.createDynamicsCompressor(); guard.threshold.value = -8; guard.ratio.value = 12; guard.attack.value = .004; guard.release.value = .2;
     meter = ctx.createAnalyser(); meter.fftSize = 2048; out.connect(guard); guard.connect(meter); meter.connect(ctx.destination);
@@ -92,7 +108,7 @@ export function createSound({ onChange, onFail }) {
     steps.preload();
     for (const name of ['birds-fly-up', 'flock-running', 'roots-tearing', 'ground-falls', 'burr-whine-1', 'burr-whine-2', 'burr-whine-3', 'lamb-lost-1', 'lamb-lost-2', 'ewe-call-1', 'ewe-call-2']) file('sounds/' + name); // a warning can't wait for a download
     file('sounds/hill-wind').then(() => { // by now it is clear where the files are
-      bgm = new BgmCrossfader({ tracks: Object.fromEntries(Object.entries(TUNES).map(([k, v]) => [k, base + v + '.ogg'])), defaultVolume: MUSIC, onFallback: () => {} }); bgm.setMuted(!on, 0);
+      bgm = new Tunes(ctx, { tracks: Object.fromEntries(Object.entries(TUNES).map(([k, v]) => [k, base + v + '.ogg'])), defaultVolume: MUSIC, onFallback: () => {} }); bgm.setMuted(!on, 0);
     });
     unlockOnTap(() => { if (ctx.state !== 'running' && ctx.state !== 'closed' && !document.hidden) ctx.resume().catch(() => {}); if (bgm && !bgm.unlocked) bgm.unlock(); });
     pauseInBackground({ pause: () => ctx.suspend(), resume: () => ctx.resume(), close: () => { bgm?.destroy(); ctx.close(); } });

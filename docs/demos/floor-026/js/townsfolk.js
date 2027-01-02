@@ -57,14 +57,15 @@ export async function createTownsfolk({ scene, camera, solid, day }) {
   /** Could you see somebody appear here? */
   function seen(x, z) { const far = hypot(x - camera.position.x, z - camera.position.z); if (far > SEEN) return false; if (far < 7) return true; spot.set(x, groundAt(x, z) + 1, z).project(camera); return spot.z < 1 && abs(spot.x) < 1.15 && abs(spot.y) < 1.3; }
   /** Somewhere along their way, as if they had been walking all day. */
-  function begin(w, m) { if (!w.walks) return; const a = hash(Math.floor(m * 7), w.id.length); w.back = a > .5; w.wait = 0; w.steps.reset(w.lines[0].length * (a * 2 % 1)); const p = w.lines[+w.back].at(w.steps.s); Object.assign(w, p); }
+  function starts(w, m) { if (!w.walks) return { at: w }; const a = hash(Math.floor(m * 7), w.id.length), back = a > .5, s = w.lines[0].length * (a * 2 % 1); return { back, s, at: w.lines[+back].at(s) }; }
+  function begin(w, { back, s, at }) { w.out = true; if (!w.walks) return; w.back = back; w.wait = 0; w.steps.reset(s); Object.assign(w, at); }
 
   return {
     list,
     update(dt, { player }) {
       const m = day.minute, jumped = last === null || abs(m - last - (m < last - 60 ? -120 : 0)) > .3; last = m; you.x = player.at.x; you.y = player.at.y; you.z = player.at.z;
       frame++; for (const [i, w] of list.entries()) {
-        const due = m >= w.from && m < w.to; if (due !== w.out && (jumped || !seen(w.x, w.z))) { w.out = due; if (due) begin(w, m); } else if (jumped && due) begin(w, m);
+        const due = m >= w.from && m < w.to; if (!due) { if (w.out && (jumped || !seen(w.x, w.z))) w.out = false; } else if (!w.out || jumped) { const p = starts(w, m); if (jumped || !seen(p.at.x, p.at.z)) begin(w, p); } // nobody comes out of thin air
         const far = hypot(w.x - camera.position.x, w.z - camera.position.z), near = hypot(w.x - you.x, w.z - you.z); w.r = w.out ? .29 : -9; // indoors, nobody is in your way
         const show = w.out && far < SEEN; if (w.mesh.visible !== show) w.mesh.visible = show; if (!w.out) continue;
 
