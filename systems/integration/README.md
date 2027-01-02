@@ -75,6 +75,7 @@ status: integration_guide
 |S54|介面風格：共用選單、狀態層與觸控鍵的兩款外觀（白色浮列、全息投影）與切換開關，另附 HUD、選單頁與 NPC 對話的外觀元件|可用|docs/shared/ui-skin/README.md docs/shared/ui-skin/skin.js#createUiSkin,SKINS,KEY,skinKey,DEFAULT_ACCENT,isSkin,inkOn,firstSkin docs/shared/ui-skin/glyphs.js#glyph,glyphNames,paintGlyphs docs/shared/ui-skin/skin.css docs/shared/ui-skin/holo.css docs/shared/ui-skin/talk.css docs/shared/ui-skin/bridge.css docs/shared/ui-skin/check.js#checkPage,tryPage,shows,slides,taller,worstContrast,parseColour,filled docs/shared/ui-skin/example.html|
 |S55|N03：讀全塔物品定義，或在存檔交易中使用回復、解毒及轉移結晶|可用+原型|systems/items/README.md systems/items/id-history.json systems/items/legacy-issued.json docs/shared/items/README.md scripts/build_item_catalog.py scripts/browser_n03_crystal_travel.py docs/shared/items/catalog.mjs#loadItemCatalog,resolveItem,resolveFloorItem docs/shared/items/crystals.mjs#createCrystalEngine,crystalCount,consumeCrystal,newCrystalOperation docs/shared/items/test-gym.html docs/shared/items/test-gym.mjs docs/shared/items/test-gym.css|
 |S57|野外擊殺獎勵：經驗、Col、材料與裝備，同次重送防重、重生可重領|可用|docs/shared/field-rewards/README.md docs/shared/field-rewards/rewards.mjs#createFieldRewards,advanceFieldGrowth|
+|S58|WebGL 樓層的離場／換區清理、中斷復原提示與自動畫質|可用|docs/shared/gfx-guard/README.md docs/shared/gfx-guard/gfx-guard.js#createGfxGuard,disposeObjectSubtree,detectHardwareTier,GFX_TIERS,TIER_PRESETS,FLOOR_GFX_DISPOSE_EVENT docs/shared/gfx-guard/resources.js#disposeObjectSubtree docs/shared/gfx-guard/recovery-ui.js#createRecoveryUi|
 
 只需機讀清單時可執行 `python3 scripts/validate_integration.py --json`。無 Python 時直接讀兩表。索引完整不證明樓層有載入。
 
@@ -412,6 +413,10 @@ F040、059 引用 F1/town-assets.js 的 createTownPBRMaterials。檢查風場參
 ### S57　野外擊殺獎勵
 
 一般野怪用 S06 的 `patch` 寫入 EXP、Col、物品和當前刷怪點的生命序號。第 15 層直接入袋，第 24 層保留地面拾取，採用共同的 S36 經驗顯示。見[接法與驗收](../../docs/shared/field-rewards/README.md)的樓層掉落表、重生與舊檔說明。驗同一生命不重領、重新整理、再生、升級、滿袋及寫入回滾。
+
+### S58　3D 資源清理與安全降級
+
+適用：擁有 WebGL 畫布及場景資源的樓層。先讀 [gfx-guard 的接法與所有權規則](../../docs/shared/gfx-guard/README.md)。第 80 層戰鬥試驗場是 S40 原生模組接入範例，使用 `scope.defer()` 釋放場景。單頁樓層使用 `pagehide`，同源 iframe 可在 S40 拆除前同步清理。已有 S25 的入口傳入 `dynres`，讓解析度先調整；S52 的暫時休眠仍可用於會重返的區域。使用 `disposeSubtree()` 永久卸載，並保護快取及其他區域仍持有的貼圖。用 `?gfx=safe`、`WEBGL_lose_context`、連續切回第 80 層兩個測試場景，以及本模組 Node 測試核對降檔、逾時、復原和清理。
 
 ### 新增或更新共用系統
 

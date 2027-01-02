@@ -1,0 +1,144 @@
+const object = (value) => value !== null && typeof value === 'object';
+const list = (value) => Array.isArray(value) ? value : [value];
+
+// 收集所有權；材質參照貼圖，RenderTarget、骨架與實例網格則可能自行釋放附屬資源。
+function collect(roots, omit = null) {
+  const resources = new Map();
+  const owned = new Map();
+  const persistent = new Set();
+  const visited = new Set();
+  const uniforms = new Set();
+
+  function remember(value, kind) {
+    if (!object(value) || resources.has(value) || typeof value.dispose !== 'function') return false;
+    resources.set(value, kind);
+    if (value.userData?.persistent === true) persistent.add(value);
+    return true;
+  }
+
+  function texture(value) {
+    if (value?.isTexture) remember(value, 'textures');
+  }
+
+  function attachments(owner, values) {
+    const textures = values.filter((value) => value?.isTexture);
+    if (!textures.length) return;
+    textures.forEach(texture);
+    owned.set(owner, textures);
+  }
+
+  function uniform(value) {
+    if (!object(value) || uniforms.has(value)) return;
+    if (value.isTexture) { texture(value); return; }
+    const proto = Object.getPrototypeOf(value);
+    if (!Array.isArray(value) && proto !== Object.prototype && proto !== null) return;
+    uniforms.add(value);
+    for (const entry of Object.values(value)) uniform(entry);
+  }
+
+  function material(value) {
+    if (!remember(value, 'materials')) return;
+    for (const slot of Object.values(value)) {
+      if (Array.isArray(slot)) slot.forEach(texture);
+      else texture(slot);
+    }
+    uniform(value.uniforms);
+  }
+
+  function target(value) {
+    if (!remember(value, 'targets')) return;
+    attachments(value, [...list(value.texture), ...list(value.textures), value.depthTexture]);
+  }
+
+  const todo = [...roots];
+  while (todo.length) {
+    const item = todo.pop();
+    if (!object(item) || item === omit || visited.has(item)) continue;
+    visited.add(item);
+    if (item.userData?.persistent === true) persistent.add(item);
+    if (item.isTexture) { texture(item); continue; }
+    if (item.isMaterial) { material(item); continue; }
+    if (item.isBufferGeometry || item.isGeometry) { remember(item, 'geometries'); continue; }
+    if (item.isRenderTarget || item.isWebGLRenderTarget) { target(item); continue; }
+    if (item.isObject3D || Array.isArray(item.children)) {
+      remember(item.geometry, 'geometries');
+      list(item.material).forEach(material);
+      material(item.customDepthMaterial);
+      material(item.customDistanceMaterial);
+      material(item.overrideMaterial);
+      texture(item.background);
+      texture(item.environment);
+      if (remember(item.skeleton, 'other')) attachments(item.skeleton, [item.skeleton.boneTexture]);
+      if (item.isInstancedMesh && remember(item, 'other')) attachments(item, [item.morphTexture]);
+      target(item.shadow?.map);
+      target(item.shadow?.mapPass);
+      for (const child of item.children ?? []) todo.push(child);
+    } else {
+      remember(item, 'other');
+    }
+  }
+  return { resources, owned, persistent, visited };
+}
+
+function images(tex) {
+  const source = tex.source?.data ?? tex.image;
+  return list(source).filter((image) => typeof ImageBitmap !== 'undefined' && image instanceof ImageBitmap);
+}
+
+const counts = () => ({ geometries: 0, materials: 0, textures: 0, targets: 0, other: 0, bitmaps: 0 });
+
+export function disposeObjectSubtree(root, {
+  keep = [], liveRoots = [], resources = [], detach = true, closeImageBitmaps = true,
+  onError = (error) => console.warn('[gfx-guard] 清理資源失敗', error),
+  released = new WeakSet(),
+} = {}) {
+  const stats = counts();
+  const retiring = collect([root, ...resources]);
+  const protectedObjects = new Set([...keep, ...retiring.persistent]);
+  const retained = collect(protectedObjects);
+  const remaining = collect(liveRoots, root);
+  const protectedResources = new Map([...remaining.resources, ...retained.resources]);
+  const delegated = new Set();
+  const ownersByPart = new Map();
+  for (const [owner, parts] of retiring.owned) {
+    for (const part of parts) {
+      delegated.add(part);
+      if (!ownersByPart.has(part)) ownersByPart.set(part, []);
+      ownersByPart.get(part).push(owner);
+    }
+  }
+  // 仍在使用的附屬貼圖會保留其所有者及其他附屬貼圖。
+  for (const value of protectedResources.keys()) {
+    for (const owner of ownersByPart.get(value) ?? []) protectedResources.set(owner, retiring.resources.get(owner));
+    for (const part of retiring.owned.get(value) ?? []) protectedResources.set(part, 'textures');
+  }
+
+  const protectedImages = new Set(protectedObjects);
+  if (closeImageBitmaps) {
+    for (const [value, kind] of protectedResources) {
+      if (kind === 'textures') for (const image of images(value)) protectedImages.add(image);
+    }
+  }
+
+  function attempt(value, kind, release) {
+    if (released.has(value)) return;
+    released.add(value);
+    try { release(); stats[kind]++; } catch (error) { onError(error); }
+  }
+
+  if (detach && root?.parent && !retained.visited.has(root)) {
+    if (root.removeFromParent) root.removeFromParent();
+    else root.parent.remove(root);
+  }
+  for (const [value, kind] of retiring.resources) {
+    if (protectedResources.has(value) || delegated.has(value)) continue;
+    if (kind === 'textures' && value.isRenderTargetTexture) continue;
+    const wasReleased = released.has(value);
+    attempt(value, kind, () => value.dispose());
+    if (wasReleased || !closeImageBitmaps || kind !== 'textures') continue;
+    for (const image of images(value)) {
+      if (!protectedImages.has(image)) attempt(image, 'bitmaps', () => image.close());
+    }
+  }
+  return stats;
+}

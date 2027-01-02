@@ -270,6 +270,20 @@ test('卸載：退出鎖鼠和找元素都丟錯，框架照樣清掉', LIMIT, a
   assert.equal(s.frame.removed, true);
 });
 
+test('卸載：在同源頁框換成空白頁之前通知 3D 樓層', LIMIT, async (t) => {
+  const win = fakeWindow();
+  const s = setup(t, { win });
+  const notified = [];
+  win.document.dispatchEvent = (event) => notified.push([event.type, s.frame.src, s.frame.removed]);
+  const instance = await s.mount();
+  const floorUrl = s.frame.src;
+  await instance.unmount();
+  await instance.unmount();
+  assert.deepEqual(notified, [['aincrad:dispose-floor-gfx', floorUrl, false]]);
+  assert.equal(s.frame.src, 'about:blank');
+  assert.equal(s.frame.removed, true);
+});
+
 test('等就緒時被取消：丟出取消的原因，框架移除', LIMIT, async (t) => {
   const s = setup(t);
   const reason = new DOMException('換層', 'AbortError');
