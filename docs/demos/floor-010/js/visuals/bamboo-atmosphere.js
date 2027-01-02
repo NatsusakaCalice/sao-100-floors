@@ -772,39 +772,52 @@ function buildArenaBoundary({ isPhone, snow }) {
     groundTri(p0, p2, p3, c);
   }
 
-  // 繩外近緣竹林：補足原有竹林與繩界之間的空隙，竹冠不伸入場地上空
-  const clumps = isPhone ? 16 : 24;
+  // 繩外近緣竹林：以單株等距排列取代雙株竹叢，竹冠不伸入場地上空
+  const edgeBambooN = isPhone ? 21 : 31;
   const greens = snow
     ? [0x829c87, 0x718d7b, 0x9baf9e]
     : [0x376c30, 0x477d35, 0x588b3c, 0x2d5c2d, 0x6b9543];
   const culms = [0x527d36, 0x648c3d, 0x466f31, 0x759448];
-  for (let i = 0; i < clumps; i++) {
-    const ca = (i + 0.2 + rand() * 0.6) / clumps * TAU;
+  const bambooRand = rng(10106);
+  // 保留後續地面落葉堆與落葉使用的原始亂數序列。
+  {
+    const oldGroups = isPhone ? 16 : 24;
+    for (let i = 0; i < oldGroups; i++) {
+      const ca = (i + 0.2 + rand() * 0.6) / oldGroups * TAU;
+      const check = polar(21.9, ca);
+      if (Math.abs(check.x) < 5.2) continue;
+      if (check.z < -80 && Math.abs(check.x) < 10.5) continue;
+      for (let k = 0; k < 2 * 27; k++) rand();
+    }
+  }
+  for (let i = 0; i < edgeBambooN; i++) {
+    const ca = (i + 0.5) / edgeBambooN * TAU;
     const check = polar(21.9, ca);
     if (Math.abs(check.x) < 5.2) continue;
     if (check.z < -80 && Math.abs(check.x) < 10.5) continue;
 
-    for (let j = 0; j < 2; j++) {
-      const a = ca + (j - 0.5) * 0.045 + (rand() - 0.5) * 0.025;
-      const r = 21.85 + rand() * 1.3;
+    {
+      const j = i % 2;
+      const a = ca + (bambooRand() - 0.5) * 0.16 / edgeBambooN * TAU;
+      const r = 22.1 + (i % 2) * 0.65 + bambooRand() * 0.15;
       const p = polar(r, a);
       // 鳥居柱已移入場內，繩外竹林不再為舊柱位留空
 
-      const h = j === 0 ? 3.0 + rand() * 2.6 : 1.6 + rand() * 2.2;
+      const h = j === 0 ? 3.0 + bambooRand() * 2.6 : 1.6 + bambooRand() * 2.2;
       const radial = V(Math.cos(a), 0, Math.sin(a));
-      const top = p.clone().addScaledVector(radial, 0.20 + rand() * 0.35);
+      const top = p.clone().addScaledVector(radial, 0.20 + bambooRand() * 0.35);
       top.y = h;
-      const thick = 0.055 + rand() * 0.045;
-      tube(p, top, thick, thick * 0.62, 3, culms[Math.floor(rand() * culms.length)], false);
+      const thick = 0.055 + bambooRand() * 0.045;
+      tube(p, top, thick, thick * 0.62, 3, culms[Math.floor(bambooRand() * culms.length)], false);
 
       const sprays = 3;
       for (let k = 0; k < sprays; k++) {
-        const f = 0.30 + 0.70 * ((k + rand() * 0.5) / sprays);
+        const f = 0.30 + 0.70 * ((k + bambooRand() * 0.5) / sprays);
         const origin = p.clone().lerp(top, f);
         const side = (k + j) % 2 ? 1 : -1;
         const tangent = V(-Math.sin(a) * side, 0, Math.cos(a) * side);
         for (let q = 0; q < 3; q++) {
-          const len = 0.65 + rand() * 0.50;
+          const len = 0.55 + bambooRand() * 0.40;
           const dir = tangent.clone().multiplyScalar(0.85)
             .addScaledVector(radial, 0.25 + q * 0.12)
             .add(V(0, 0.35 - q * 0.48, 0)).normalize();
@@ -814,7 +827,7 @@ function buildArenaBoundary({ isPhone, snow }) {
             .addScaledVector(radial, 0.045);
           const sideA = mid.clone().add(width);
           const sideB = mid.clone().sub(width);
-          const green = greens[Math.floor(rand() * greens.length)];
+          const green = greens[Math.floor(bambooRand() * greens.length)];
           tri(origin, sideA, end, green);
           tri(origin, end, sideB, green);
         }
@@ -822,7 +835,7 @@ function buildArenaBoundary({ isPhone, snow }) {
     }
   }
 
-  // 繩外竹林下層：低矮竹叢、竹筍與腐殖落葉堆，補上竹幹下方的空隙
+  // 繩外竹林下層：竹筍與腐殖落葉堆
   const underN = isPhone ? 18 : 28;
   for (let i = 0; i < underN; i++) {
     const a = (i + rand() * 0.7) / underN * TAU;
@@ -843,29 +856,41 @@ function buildArenaBoundary({ isPhone, snow }) {
       groundTri(top, q0, q1, snow ? 0xb7c2b4 : (k % 2 ? 0x3e3a24 : 0x4a4328));
     }
 
-    const shoots = isPhone ? 2 : 3;
-    for (let j = 0; j < shoots; j++) {
-      const base = p.clone().add(V((rand() - 0.5) * 1.1, 0, (rand() - 0.5) * 0.9));
-      const h = 0.7 + rand() * 1.1;
-      const tip = base.clone().addScaledVector(radial, 0.15).add(V(0, h, 0));
-      tube(base, tip, 0.035, 0.02, 3, 0x4d7432, false);
-      for (let q = 0; q < 3; q++) {
-        const origin = base.clone().lerp(tip, 0.35 + q * 0.22);
-        const side = q % 2 ? 1 : -1;
-        const dir = V(-Math.sin(a) * side, 0.15 - q * 0.12, Math.cos(a) * side).normalize();
-        const end = origin.clone().addScaledVector(dir, 0.45 + rand() * 0.35);
-        const mid = origin.clone().lerp(end, 0.5);
-        const w = V(0.04, 0.07, 0.02);
-        tri(origin, mid.clone().add(w), end, greens[Math.floor(rand() * greens.length)]);
-        tri(origin, end, mid.clone().sub(w), greens[Math.floor(rand() * greens.length)]);
-      }
-    }
+    for (let k = 0; k < (isPhone ? 2 : 3) * 12; k++) rand();
 
     if (i % 2 === 0) {
       const sp = p.clone().addScaledVector(radial, 0.55);
       const h = 0.38 + rand() * 0.42;
       tube(V(sp.x, 0.01, sp.z), V(sp.x, h, sp.z), 0.11, 0.035, isPhone ? 4 : 5, snow ? 0xc5c2a4 : 0xb7a56a, true);
       tube(V(sp.x, h * 0.45, sp.z), V(sp.x, h * 0.62, sp.z), 0.12, 0.10, 4, 0x6e6238, false);
+    }
+  }
+
+  // 低矮竹幹沿場外平均排列，分散原本集中在每個落葉堆上的竹叢。
+  const lowN = isPhone ? 23 : 54;
+  for (let i = 0; i < lowN; i++) {
+    const a = (i + 0.5) / lowN * TAU;
+    const r = 22.2 + ((i * 2) % 3) * 1.85 + bambooRand() * 0.35;
+    const p = polar(r, a);
+    if (Math.abs(p.x) < 4.6) continue;
+    if (p.z < -76 && Math.abs(p.x) < 9.6) continue;
+    const radial = V(Math.cos(a), 0, Math.sin(a));
+    {
+      const j = i;
+      const base = p.clone().add(V((bambooRand() - 0.5) * 0.3, 0, (bambooRand() - 0.5) * 0.3));
+      const h = 0.7 + bambooRand() * 1.1;
+      const tip = base.clone().addScaledVector(radial, 0.15).add(V(0, h, 0));
+      tube(base, tip, 0.035, 0.02, 3, 0x4d7432, false);
+      for (let q = 0; q < 3; q++) {
+        const origin = base.clone().lerp(tip, 0.35 + q * 0.22);
+        const side = q % 2 ? 1 : -1;
+        const dir = V(-Math.sin(a) * side, 0.15 - q * 0.12, Math.cos(a) * side).normalize();
+        const end = origin.clone().addScaledVector(dir, 0.45 + bambooRand() * 0.35);
+        const mid = origin.clone().lerp(end, 0.5);
+        const w = V(0.04, 0.07, 0.02);
+        tri(origin, mid.clone().add(w), end, greens[Math.floor(bambooRand() * greens.length)]);
+        tri(origin, end, mid.clone().sub(w), greens[Math.floor(bambooRand() * greens.length)]);
+      }
     }
   }
 

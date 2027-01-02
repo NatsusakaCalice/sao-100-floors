@@ -224,8 +224,8 @@ function leafCardTexture(snow) {
   const colors = snow
     ? ['#7f9d86', '#6b8c74', '#9bb5a4', '#d7e4dc']
     : ['#2f6a30', '#3f7a38', '#4f8d42', '#245828', '#6aa354'];
-  // 竹葉卡改為濃密葉叢：大量細長竹葉交疊鋪滿卡面，覆蓋率高，平視時葉叢飽滿不透空。
-  for (let i = 0; i < 420; i++) {
+  // 沿用相同尺寸的葉卡貼圖，減少單張卡面內的葉片交疊，讓光線能穿過樹冠。
+  for (let i = 0; i < 250; i++) {
     const cx = (i * 97.3) % 256;
     const cy = (i * 41.7 + (i % 7) * 13) % 256;
     const ang = (i * 2.39996) % (Math.PI * 2);
@@ -467,9 +467,9 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
 
   // 竹葉叢：一片高大的交叉葉卡，從低層（約 2 m）一路覆蓋到上層樹冠（約 9–10 m），
   // 交叉面讓任何視角都看得到葉面；每株 4 面，因此幾乎每株都能帶葉叢。
-  const leafTallA = new THREE.PlaneGeometry(4.6, 7.4);
+  const leafTallA = new THREE.PlaneGeometry(3.9, 6.4);
   let leafGeo;
-  const leafTallB = new THREE.PlaneGeometry(4.6, 7.4);
+  const leafTallB = new THREE.PlaneGeometry(3.9, 6.4);
   leafTallB.rotateY(Math.PI / 2);
   leafGeo = mergeGeometries([leafTallA, leafTallB], false);
   leafTallA.dispose();
@@ -502,8 +502,10 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
   const leafEvery = isPhone ? 2 : 3;
   let stalkIndex = 0;
   const placed = [];
-  const minSep = isPhone ? 1.9 : 1.25;
+  const minSep = isPhone ? 3.0 : 2.05;
   const addStalk = (x, z, sep = minSep) => {
+    // 「入林三則」木牌（5.1, 25.6）周圍留空，將靠近木牌的竹株移到東側。
+    if (x >= 3.0 && x < 7.7 && z > 23.7 && z < 30.0) x = 7.7;
     if (!stalkOk(x, z)) return false;
     for (let i = 0; i < placed.length; i++) {
       const dx = placed[i][0] - x, dz = placed[i][1] - z;
@@ -515,7 +517,7 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
     let hScale = roll < 0.18 ? 0.42 + rand() * 0.2 : roll < 0.5 ? 0.68 + rand() * 0.22 : 0.95 + rand() * 0.42;
     if (backdrop) hScale = 1.08 + rand() * 0.28;
     const thick = (0.95 + rand() * 0.6) * (isPhone ? 1.5 : 1.22);
-    const lean = (2 + rand() * 4) * Math.PI / 180;
+    const lean = (1 + rand() * 2.5) * Math.PI / 180;
     const leanDir = rand() * Math.PI * 2;
     stalks.push({
       x, z, hScale, thick,
@@ -526,66 +528,38 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
     });
     if (backdrop || hScale > 0.5 || stalkIndex % leafEvery !== 1) {
       // 葉叢中心約 5.6 m，交叉葉卡向下延伸到約 2 m、向上到約 9–10 m
-      const baseY = 5.4 + rand() * 0.5;
+      const baseY = 6.35 + rand() * 0.5;
       leaves.push({ x, z, y: baseY, vy: Math.max(0.7, Math.min(1.12, hScale)), yaw: rand() * Math.PI, s: (0.9 + rand() * 0.3) * (isPhone ? 1.2 : 1) });
     }
     stalkIndex++;
     return true;
   };
 
-  // 全區交錯網格：列與列錯開半格，再加有限抖動，分布平均但不呈死板方格。
-  const spacing = isPhone ? 4.05 : 2.82;
-  const jitter = spacing * 0.32;
+  // 演武場外圍：連續等距的同心環，與其他區域使用相同的寬鬆竹幹間距。
+  const ringStep = isPhone ? 4.72 : 3.16;
+  let ringIndex = 0;
+  for (let r = 22.55; r <= 68; r += ringStep * 0.866, ringIndex++) {
+    const n = Math.max(12, Math.round((Math.PI * 2 * r) / ringStep));
+    for (let i = 0; i < n; i++) {
+      const a = (i + (ringIndex % 2) * 0.5) / n * Math.PI * 2;
+      const x = Math.cos(a) * r + (rand() - 0.5) * ringStep * 0.20;
+      const z = -72 + Math.sin(a) * r + (rand() - 0.5) * ringStep * 0.20;
+      if (z < -52) addStalk(x, z);
+    }
+  }
+
+  // 竹取町、鳥居參道與竹海迷宮：統一交錯網格加小幅抖動，平均連續分布。
+  const spacing = isPhone ? 5.10 : 3.46;
+  const jitter = spacing * 0.12;
   let row = 0;
-  for (let z = -95.5; z <= 57.4; z += spacing * 0.866) {
+  for (let z = -51.8; z <= 57.4; z += spacing * 0.866) {
     const xOff = (row % 2) * spacing * 0.5;
     for (let x = -45.5 + xOff; x <= 45.5; x += spacing) {
-      addStalk(x + (rand() - 0.5) * 2 * jitter, z + (rand() - 0.5) * 2 * jitter);
+      const xj = x + (rand() - 0.5) * 2 * jitter;
+      const zj = z + (rand() - 0.5) * 2 * jitter;
+      if (zj >= -52) addStalk(xj, zj);
     }
     row++;
-  }
-
-  // 道場正後方可用深度很淺，用較密但仍然平均的交錯列補成連續竹牆，而不是叢。
-  const backStep = isPhone ? 0.92 : 0.82;
-  let backRow = 0;
-  for (let z = -95.55; z <= -91.1; z += backStep * 0.9) {
-    const xOff = (backRow % 2) * backStep * 0.5;
-    for (let x = -22 + xOff; x <= 22; x += backStep) {
-      addStalk(x + (rand() - 0.5) * backStep * 0.28, z + (rand() - 0.5) * backStep * 0.22);
-    }
-    backRow++;
-  }
-
-  // 演武場外圈：多圈連續環帶，補滿道場後方淺帶與圓庭四周，間距與全區網格一致。
-  const ringStep = isPhone ? 3.5 : 2.5;
-  for (let r = 22.55; r <= 36; r += ringStep) {
-    const n = Math.max(12, Math.round((Math.PI * 2 * r) / ringStep));
-    const phase = rand() * Math.PI * 2;
-    for (let i = 0; i < n; i++) {
-      const a = phase + (i / n) * Math.PI * 2 + (rand() - 0.5) * 0.35 / r * ringStep;
-      const rr = r + (rand() - 0.5) * ringStep * 0.28;
-      addStalk(Math.cos(a) * rr, -72 + Math.sin(a) * rr);
-    }
-  }
-
-  // 桌機把省下的面數補回玩家可見的竹林帶：竹取町與鳥居參道兩側、演武場外圈、道場正後方。
-  // 仍用交錯網格加小抖動，保持平均連續，不聚團。
-  if (!isPhone) {
-    const fill = 3.7;
-    let fillRow = 0;
-    for (let z = -95.4; z <= 46.2; z += fill * 0.866) {
-      const xOff = (fillRow % 2) * fill * 0.5;
-      for (let x = -33 + xOff; x <= 33; x += fill) {
-        const xx = x + (rand() - 0.5) * fill * 0.36;
-        const zz = z + (rand() - 0.5) * fill * 0.36;
-        const ax = Math.abs(xx);
-        const corridor = zz > -50 && zz <= 46.2 && ax >= 7.4 && ax <= 31;
-        const ring = zz <= -50 && Math.hypot(xx, zz + 72) >= 22.8 && Math.hypot(xx, zz + 72) <= 35;
-        const back = zz < -90.2 && ax < 21;
-        if (corridor || ring || back) addStalk(xx, zz, 1.7);
-      }
-      fillRow++;
-    }
   }
 
   const culmInst = new THREE.InstancedMesh(culmGeo, culmMat, Math.max(1, stalks.length));
