@@ -509,6 +509,42 @@ function enhanceArenaSand(world, snow) {
   float windMask = smoothstep(0.35, 0.75, baNoise(sp * vec2(0.22, 0.38) + 19.0));
   c *= 1.0 - (wind * 0.5 + 0.5) * 0.10 * windMask * (0.45 + 0.55 * nearDetail);
 
+  // 風把竹葉吹成順風的堆積帶：外圈較密，場內留下較淡的斜向葉痕
+  vec2 windUv = vec2(sp.x * 0.82 + sp.y * 0.34, sp.y * 0.82 - sp.x * 0.34);
+  float driftBand = baNoise(windUv * vec2(0.42, 0.11) + 8.4);
+  float driftFine = baNoise(windUv * vec2(1.6, 0.38) + 2.2);
+  float edgeDrift = smoothstep(8.0, 19.5, sr);
+  float drift = smoothstep(0.52, 0.78, driftBand * 0.72 + driftFine * 0.28);
+  vec3 leafDrift = ${snow ? 'vec3(0.46, 0.48, 0.36)' : 'vec3(0.40, 0.44, 0.18)'};
+  c = mix(c, leafDrift, drift * (0.38 + 0.50 * edgeDrift));
+
+  // 足跡：外圈較清楚，往場內逐漸變淡，保留白砂讀砂的線索
+  {
+    float ang = atan(sp.y, sp.x);
+    float track = ang * 7.4;
+    float id = floor(track);
+    float side = mod(id, 2.0) < 0.5 ? -1.0 : 1.0;
+    float pathR = 12.5 + 5.2 * baNoise(vec2(ang * 1.7, 3.1));
+    vec2 fp = vec2((fract(track) - 0.5) * max(sr, 1.0) / 7.4, sr - pathR + side * 0.22);
+    float printMask = 1.0 - smoothstep(0.42, 1.0, length(fp / vec2(0.22, 0.11)));
+    float fadeIn = smoothstep(6.5, 11.0, sr) * (1.0 - smoothstep(20.2, 21.0, sr));
+    float broken = smoothstep(0.28, 0.62, baNoise(sp * 0.22 + 17.0));
+    c *= 1.0 - printMask * fadeIn * broken * 0.42;
+  }
+
+  // 讀砂追斬留下的淡刀痕：外圈與中圈的弧線與短直線
+  {
+    float ang = atan(sp.y, sp.x);
+    float arcA = abs(sr - (15.4 + 1.1 * sin(ang * 2.0 + 0.6)));
+    float arcB = abs(sr - (11.2 + 0.8 * sin(ang * 3.0 - 1.2)));
+    float slashArc = (1.0 - smoothstep(0.035, 0.11, arcA)) * smoothstep(-0.2, 0.55, sin(ang * 1.5 + 0.4));
+    slashArc += (1.0 - smoothstep(0.03, 0.09, arcB)) * smoothstep(0.1, 0.7, cos(ang * 2.0 - 0.8)) * 0.75;
+    vec2 q = vec2(sp.x * 0.92 - sp.y * 0.38, sp.x * 0.38 + sp.y * 0.92);
+    float line = abs(q.y - 2.4 * sin(q.x * 0.18) - 1.6);
+    float slashLine = (1.0 - smoothstep(0.025, 0.08, line)) * smoothstep(4.0, 8.0, sr) * (1.0 - smoothstep(18.5, 20.5, sr));
+    c *= 1.0 - (slashArc * 0.28 + slashLine * 0.22);
+  }
+
   // 外圈殘留的練習足跡與拖痕；中央戰鬥區不加入固定足跡
   if (sr > 17.0 && sr < 20.8) {
     float ang = atan(sp.y, sp.x);
@@ -533,7 +569,7 @@ function enhanceArenaSand(world, snow) {
   };
   mat.customProgramCacheKey = function () {
     const key = hadOwnKey ? previousKey.call(this) : originalKey;
-    return key + '|floor010-arena-sand-v1-' + (snow ? 'snow' : 'clear');
+    return key + '|floor010-arena-sand-v2-' + (snow ? 'snow' : 'clear');
   };
   mat.needsUpdate = true;
 }
@@ -621,7 +657,7 @@ function buildArenaBoundary({ isPhone, snow }) {
   // 四根朱紅鳥居柱：置於圓場四個對角，柱後保留空間
   for (const deg of [-135, -45, 45, 135]) {
     const a = THREE.MathUtils.degToRad(deg);
-    const p = polar(21.25, a);
+    const p = polar(14.8, a);
     // 讓鋼座的一面朝向場地中央
     const inward = V(-Math.cos(a), 0, -Math.sin(a));
     const yaw = Math.atan2(inward.x, inward.z);
@@ -631,14 +667,14 @@ function buildArenaBoundary({ isPhone, snow }) {
       p.z - x * Math.sin(yaw) + z * Math.cos(yaw),
     );
     const sides = 8;
-    block(at(0, 0.07, 0), 1.22, 0.14, 1.22, yaw, 0x343a3c);
-    block(at(0, 0.48, 0), 0.94, 0.68, 0.94, yaw, 0x454c4e);
-    block(at(0, 0.86, 0), 1.04, 0.12, 1.04, yaw, 0x303638);
-    tube(at(0, 0.90, 0), at(0, 4.95, 0), 0.34, 0.29, sides, 0xc23b24, false);
-    tube(at(0, 4.35, 0), at(0, 4.53, 0), 0.315, 0.315, sides, 0x2d302e, false);
-    // 單體鳥居柱的黑色柱冠，不跨接成門
-    block(at(0, 5.00, 0), 0.92, 0.16, 0.82, yaw, 0x302e2b, true);
-    block(at(0, 5.13, 0), 1.18, 0.13, 0.90, yaw, snow ? 0xcdd6d4 : 0x262827, true);
+    block(at(0, 0.10, 0), 1.85, 0.20, 1.85, yaw, 0x2e3436);
+    block(at(0, 0.62, 0), 1.48, 0.86, 1.48, yaw, 0x454c4e);
+    block(at(0, 1.12, 0), 1.66, 0.16, 1.66, yaw, 0x2a3032);
+    tube(at(0, 1.18, 0), at(0, 5.85, 0), 0.52, 0.44, sides, 0xc23b24, false);
+    tube(at(0, 5.15, 0), at(0, 5.38, 0), 0.50, 0.50, sides, 0x2d302e, false);
+    block(at(0, 5.98, 0), 1.42, 0.22, 1.22, yaw, 0x302e2b, true);
+    block(at(0, 6.18, 0), 1.78, 0.18, 1.28, yaw, snow ? 0xcdd6d4 : 0x262827, true);
+    block(at(0, 6.34, 0), 1.28, 0.12, 0.96, yaw, 0x3a2a24, true);
 
     // 鋼座四面的外露鉚釘
     for (let face = 0; face < 4; face++) {
@@ -646,12 +682,10 @@ function buildArenaBoundary({ isPhone, snow }) {
       const normal = V(Math.sin(fa), 0, Math.cos(fa));
       const tangent = V(Math.cos(fa), 0, -Math.sin(fa));
       const rivets = isPhone
-        ? [[-0.29, 0.48], [0.29, 0.48]]
-        : (face === 0 || face === 1 || face === 3
-            ? [[-0.32, 0.31], [0.32, 0.31], [-0.32, 0.65], [0.32, 0.65]]
-            : [[-0.32, 0.48], [0.32, 0.48]]);
+        ? [[-0.42, 0.62], [0.42, 0.62]]
+        : [[-0.46, 0.40], [0.46, 0.40], [-0.46, 0.86], [0.46, 0.86]];
       for (const [tx, y] of rivets) {
-        const c = V(p.x, y, p.z).addScaledVector(normal, 0.476).addScaledVector(tangent, tx);
+        const c = V(p.x, y, p.z).addScaledVector(normal, 0.75).addScaledVector(tangent, tx);
         const tip = c.clone().addScaledVector(normal, 0.065);
         const q0 = c.clone().addScaledVector(tangent, -0.055);
         const q1 = c.clone().add(V(0, 0.055, 0));
@@ -754,8 +788,7 @@ function buildArenaBoundary({ isPhone, snow }) {
       const a = ca + (j - 0.5) * 0.045 + (rand() - 0.5) * 0.025;
       const r = 21.85 + rand() * 1.3;
       const p = polar(r, a);
-      if ([-135, -45, 45, 135].some((d) =>
-        p.distanceTo(polar(21.25, THREE.MathUtils.degToRad(d))) < 1.25)) continue;
+      // 鳥居柱已移入場內，繩外竹林不再為舊柱位留空
 
       const h = j === 0 ? 3.0 + rand() * 2.6 : 1.6 + rand() * 2.2;
       const radial = V(Math.cos(a), 0, Math.sin(a));
@@ -789,20 +822,98 @@ function buildArenaBoundary({ isPhone, snow }) {
     }
   }
 
+  // 繩外竹林下層：低矮竹叢、竹筍與腐殖落葉堆，補上竹幹下方的空隙
+  const underN = isPhone ? 18 : 28;
+  for (let i = 0; i < underN; i++) {
+    const a = (i + rand() * 0.7) / underN * TAU;
+    const r = 22.0 + rand() * 5.2;
+    const p = polar(r, a);
+    if (Math.abs(p.x) < 4.6) continue;
+    if (p.z < -76 && Math.abs(p.x) < 9.6) continue;
+    const radial = V(Math.cos(a), 0, Math.sin(a));
+
+    const moundR = 0.7 + rand() * 0.8;
+    const moundH = 0.10 + rand() * 0.10;
+    const segs = isPhone ? 5 : 6;
+    const top = V(p.x, moundH, p.z);
+    for (let k = 0; k < segs; k++) {
+      const t0 = k / segs * TAU, t1 = (k + 1) / segs * TAU;
+      const q0 = V(p.x + Math.cos(t0) * moundR, 0.02, p.z + Math.sin(t0) * moundR * 0.75);
+      const q1 = V(p.x + Math.cos(t1) * moundR, 0.02, p.z + Math.sin(t1) * moundR * 0.75);
+      groundTri(top, q0, q1, snow ? 0xb7c2b4 : (k % 2 ? 0x3e3a24 : 0x4a4328));
+    }
+
+    const shoots = isPhone ? 2 : 3;
+    for (let j = 0; j < shoots; j++) {
+      const base = p.clone().add(V((rand() - 0.5) * 1.1, 0, (rand() - 0.5) * 0.9));
+      const h = 0.7 + rand() * 1.1;
+      const tip = base.clone().addScaledVector(radial, 0.15).add(V(0, h, 0));
+      tube(base, tip, 0.035, 0.02, 3, 0x4d7432, false);
+      for (let q = 0; q < 3; q++) {
+        const origin = base.clone().lerp(tip, 0.35 + q * 0.22);
+        const side = q % 2 ? 1 : -1;
+        const dir = V(-Math.sin(a) * side, 0.15 - q * 0.12, Math.cos(a) * side).normalize();
+        const end = origin.clone().addScaledVector(dir, 0.45 + rand() * 0.35);
+        const mid = origin.clone().lerp(end, 0.5);
+        const w = V(0.04, 0.07, 0.02);
+        tri(origin, mid.clone().add(w), end, greens[Math.floor(rand() * greens.length)]);
+        tri(origin, end, mid.clone().sub(w), greens[Math.floor(rand() * greens.length)]);
+      }
+    }
+
+    if (i % 2 === 0) {
+      const sp = p.clone().addScaledVector(radial, 0.55);
+      const h = 0.38 + rand() * 0.42;
+      tube(V(sp.x, 0.01, sp.z), V(sp.x, h, sp.z), 0.11, 0.035, isPhone ? 4 : 5, snow ? 0xc5c2a4 : 0xb7a56a, true);
+      tube(V(sp.x, h * 0.45, sp.z), V(sp.x, h * 0.62, sp.z), 0.12, 0.10, 4, 0x6e6238, false);
+    }
+  }
+
   // 場緣與繩外的順風竹葉落葉，不進入半徑 17 m 的中央戰鬥區
-  const litter = isPhone ? 90 : 140;
+  const litter = isPhone ? 150 : 260;
   const litterColors = snow
     ? [0x81785c, 0x6e7254, 0x9a8b68]
     : [0x827b3e, 0x657535, 0xa18b4e, 0x526b30, 0x78623b, 0x8d8b49];
   for (let i = 0; i < litter; i++) {
     const a = rand() * TAU;
-    const r = i % 3 === 0 ? 18.0 + rand() * 2.8 : 20.5 + rand() * 2.8;
+    const r = i % 4 === 0 ? 9.5 + rand() * 6.5 : i % 3 === 0 ? 16.0 + rand() * 3.2 : 19.2 + rand() * 3.4;
     const p = polar(r, a, 0.047 + (i % 3) * 0.001);
     if (Math.abs(p.x) < 4.0) continue;
     if (p.z < -80 && Math.abs(p.x) < 10.5) continue;
     const angle = -Math.PI / 2 + (rand() - 0.5) * 1.5;
-    leaf(p, angle, 0.35 + rand() * 0.30, 0.085 + rand() * 0.055, 0,
+    leaf(p, angle, 0.55 + rand() * 0.45, 0.13 + rand() * 0.08, 0,
       litterColors[Math.floor(rand() * litterColors.length)]);
+  }
+
+  // 鏡頭前方的近景白砂也補上順風落葉，避免前景仍是一片空白
+  const nearN = isPhone ? 28 : 48;
+  for (let i = 0; i < nearN; i++) {
+    const x = (rand() - 0.5) * 28;
+    const z = -54.5 - rand() * 8.5;
+    if (Math.hypot(x, z + 72) > 20.2) continue;
+    const angle = -0.4 + (rand() - 0.5) * 1.1;
+    leaf(V(x, 0.048, z), angle, 0.48 + rand() * 0.42, 0.11 + rand() * 0.07, 0,
+      litterColors[Math.floor(rand() * litterColors.length)]);
+  }
+
+  // 白砂上的順風落葉堆積：沿斜向風帶成簇，外圈較密，中央只留稀疏葉痕
+  const drifts = isPhone ? 16 : 26;
+  for (let d = 0; d < drifts; d++) {
+    const band = (d / drifts) * 2 - 1;
+    const cx = band * 16 + (rand() - 0.5) * 2.2;
+    const cz = -72 + band * 5.5 + (rand() - 0.5) * 3.5;
+    const dist = Math.hypot(cx, cz + 72);
+    if (dist > 20.2) continue;
+    const n = dist < 8 ? (isPhone ? 3 : 5) : dist < 15 ? (isPhone ? 6 : 9) : (isPhone ? 8 : 13);
+    for (let k = 0; k < n; k++) {
+      const x = cx + (rand() - 0.5) * 3.4;
+      const z = cz + (rand() - 0.5) * 1.3;
+      if (Math.hypot(x, z + 72) > 20.4) continue;
+      if (z < -80 && Math.abs(x) < 9) continue;
+      const angle = -0.35 + (rand() - 0.5) * 0.9;
+      leaf(V(x, 0.046, z), angle, 0.42 + rand() * 0.38, 0.10 + rand() * 0.06, 0,
+        litterColors[Math.floor(rand() * litterColors.length)]);
+    }
   }
 
   const g = new THREE.BufferGeometry();
@@ -818,6 +929,135 @@ function buildArenaBoundary({ isPhone, snow }) {
   mesh.receiveShadow = true;
   mesh.frustumCulled = true;
   return mesh;
+}
+
+
+function buildArenaWindLeaves({ isPhone, snow, uniforms }) {
+  const rand = rng(10106);
+  const count = isPhone ? 46 : 78;
+  const g = makeLeafGeometry();
+  const seeds = [];
+  const colors = [];
+  const palette = (snow
+    ? [0x77765a, 0x647b5d, 0x918363]
+    : [0x6d8f38, 0x8a9a42, 0xa08c48, 0x547832, 0x917c40]
+  ).map((c) => new THREE.Color(c));
+  for (let i = 0; i < count; i++) {
+    seeds.push(rand(), rand(), rand(), rand());
+    const c = palette[Math.floor(rand() * palette.length)];
+    colors.push(c.r, c.g, c.b);
+  }
+  g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(new Float32Array(seeds), 4));
+  g.setAttribute('aLeafColor', new THREE.InstancedBufferAttribute(new Float32Array(colors), 3));
+  const m = new THREE.ShaderMaterial({
+    uniforms,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      attribute vec4 aSeed;
+      attribute vec3 aLeafColor;
+      varying vec3 vLeafColor;
+      varying float vFog;
+      uniform vec4 uFogParams;
+      void main() {
+        float phase = aSeed.w * 6.2831853;
+        float ang = aSeed.x * 6.2831853;
+        float rad = 4.0 + aSeed.z * 16.5;
+        float travel = uTime * (0.55 + aSeed.y * 0.45);
+        vec3 p;
+        p.x = cos(ang) * rad + sin(travel * 0.35 + phase) * 1.4 + mod(travel * 1.6 + aSeed.y * 18.0, 28.0) - 14.0;
+        p.z = -72.0 + sin(ang) * rad * 0.92 + cos(travel * 0.28 + phase) * 1.1;
+        float cycle = fract(aSeed.y + travel * 0.08);
+        p.y = 0.35 + (1.0 - cycle) * (1.6 + aSeed.x * 3.4);
+        float yaw = phase + uTime * 0.8;
+        float tilt = 0.7 + sin(uTime * 1.6 + phase) * 0.7;
+        vec3 q = position * (0.34 + aSeed.w * 0.18);
+        q = vec3(q.x, q.y * cos(tilt) - q.z * sin(tilt), q.y * sin(tilt) + q.z * cos(tilt));
+        q = vec3(q.x * cos(yaw) + q.z * sin(yaw), q.y, -q.x * sin(yaw) + q.z * cos(yaw));
+        p += q;
+        vLeafColor = aLeafColor;
+        vec4 mv = viewMatrix * vec4(p, 1.0);
+        float fd = -mv.z * uFogParams.x;
+        vFog = 1.0 - exp(-fd * fd);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uFog;
+      uniform float uLight;
+      varying vec3 vLeafColor;
+      varying float vFog;
+      void main() {
+        gl_FragColor = vec4(mix(vLeafColor * uLight, uFog, vFog), 1.0);
+        ${OUTPUT}
+      }
+    `,
+  });
+  const mesh = new THREE.InstancedMesh(g, m, count);
+  return finish(mesh, 'floor010-arena-wind-leaves');
+}
+
+function buildArenaGroundMist({ isPhone, uniforms }) {
+  const rand = rng(10107);
+  const count = isPhone ? 8 : 14;
+  const g = new THREE.PlaneGeometry(2, 2);
+  const centers = [];
+  const sizes = [];
+  for (let i = 0; i < count; i++) {
+    const a = (i + 0.35) / count * TAU;
+    const r = 18.5 + rand() * 6.5;
+    let x = Math.cos(a) * r;
+    let z = -72 + Math.sin(a) * r;
+    if (z < -84 && Math.abs(x) < 10) x = x < 0 ? -14 : 14;
+    centers.push(x, 0.55 + rand() * 0.45, z, 0);
+    sizes.push(4.2 + rand() * 2.4, 0.55 + rand() * 0.35, rand() * 8, 0.16 + rand() * 0.08);
+  }
+  g.setAttribute('aCenter', new THREE.InstancedBufferAttribute(new Float32Array(centers), 4));
+  g.setAttribute('aSize', new THREE.InstancedBufferAttribute(new Float32Array(sizes), 4));
+  const m = new THREE.ShaderMaterial({
+    uniforms,
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      uniform float uTime;
+      attribute vec4 aCenter;
+      attribute vec4 aSize;
+      varying vec2 vUv;
+      varying vec4 vMist;
+      void main() {
+        vec2 q = position.xy;
+        vec3 right = normalize(vec3(viewMatrix[0][0], 0.0, viewMatrix[2][0]) + vec3(0.00001, 0.0, 0.0));
+        vec3 c = aCenter.xyz;
+        c.x += sin(uTime * 0.07 + aSize.z) * 0.8;
+        c.z += cos(uTime * 0.05 + aSize.z) * 0.6;
+        vec3 p = c + right * q.x * aSize.x + vec3(0.0, q.y * aSize.y, 0.0);
+        vUv = q;
+        vMist = vec4(aSize.z, aSize.w, 0.0, 0.0);
+        gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+      }
+    `,
+    fragmentShader: NOISE + /* glsl */ `
+      uniform vec3 uFog;
+      uniform float uTime;
+      uniform float uLight;
+      varying vec2 vUv;
+      varying vec4 vMist;
+      void main() {
+        vec2 q = vUv;
+        float n = baNoise(vec2(q.x * 2.2 + vMist.x - uTime * 0.03, q.y * 1.4 + vMist.x));
+        float body = 1.0 - dot(q * vec2(0.85, 1.15), q * vec2(0.85, 1.15));
+        float a = smoothstep(0.0, 0.9, body) * smoothstep(0.2, 0.8, n) * vMist.y;
+        if (a < 0.004) discard;
+        vec3 c = mix(uFog, vec3(0.70, 0.76, 0.70) * uLight, 0.28);
+        gl_FragColor = vec4(c, a);
+        ${OUTPUT}
+      }
+    `,
+  });
+  const mesh = new THREE.InstancedMesh(g, m, count);
+  mesh.renderOrder = 2;
+  return finish(mesh, 'floor010-arena-ground-mist');
 }
 
 export function createBambooAtmosphere({ scene, camera, world, isPhone = false, snow = false }) {
@@ -838,7 +1078,9 @@ export function createBambooAtmosphere({ scene, camera, world, isPhone = false, 
     buildFallingLeaves({ isPhone, snow, uniforms }),
   );
   const arenaBoundary = buildArenaBoundary({ isPhone, snow });
-  group.add(arenaBoundary);
+  const arenaWindLeaves = buildArenaWindLeaves({ isPhone, snow, uniforms });
+  const arenaGroundMist = buildArenaGroundMist({ isPhone, uniforms });
+  group.add(arenaBoundary, arenaWindLeaves, arenaGroundMist);
   enhanceArenaSand(world, snow);
   scene.add(group);
 
@@ -850,7 +1092,10 @@ export function createBambooAtmosphere({ scene, camera, world, isPhone = false, 
   function update(dt = 0, paused = false) {
     if (!paused) uniforms.uTime.value += Math.max(0, dt);
     // 城鎮與參道前段距離演武場較遠，隱藏此區域的細節以節省繪製
-    arenaBoundary.visible = Math.hypot(camera.position.x, camera.position.z + 72) < 75;
+    const arenaNear = Math.hypot(camera.position.x, camera.position.z + 72) < 75;
+    arenaBoundary.visible = arenaNear;
+    arenaWindLeaves.visible = arenaNear;
+    arenaGroundMist.visible = arenaNear;
     // 遠山隨視點移動，保留少量視差，確保各區都能看到完整山稜
     uniforms.uBackdrop.value.set(
       camera.position.x * 0.92,
