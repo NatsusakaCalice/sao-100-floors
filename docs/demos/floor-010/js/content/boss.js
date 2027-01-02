@@ -11,9 +11,10 @@
 import { t, getLocale, onLocaleChange } from './i18n.js';
 import {
   resolveTHREE, resolveScene, playerPos, dist2, createEmitter, mat, mesh, makeHumanoid,
-  tryGetModel, normalizeModel, disposeObject, notify, playSound, clamp, getDocument, loadFloorModel, groundSkinned,
+  disposeObject, notify, playSound, clamp, getDocument, groundSkinned, cloneSkinned,
 } from './util.js';
 import { createTelegraphPool, coversArea } from './telegraph.js';
+import { loadIchimonjiModel, createBossAnimator } from './boss-anim.js';
 
 export const BOSS_SPEC = Object.freeze({
   bossId: 'boss-floor-010',
@@ -23,7 +24,7 @@ export const BOSS_SPEC = Object.freeze({
   hpPerBar: 24000,
   position: { x: 3.1, z: -68.6 },
   arenaRadius: 21,
-  model: { local: 'models/vinish-sword-master.glb', height: 1.85 },
+  model: { local: 'models/boss-floor-010-ichimonji.glb', height: 1.85 },
   phases: [
     { phase: 1, from: 1.0, to: 0.7, stance: 'high', labelKey: 'boss.phase1' },
     { phase: 2, from: 0.7, to: 0.35, stance: 'middle', labelKey: 'boss.phase2', kenpaRange: 8, kenpaHalfAngle: Math.PI / 3 },
@@ -94,6 +95,9 @@ export function createBossSystem(ctx = {}, deps = {}) {
   if (root) { root.name = 'floor10-content-boss'; scene.add(root); }
   let bossObj = null, partnerObj = null, shards = null;
   let bossReady = Promise.resolve();
+  let bossClips = [];
+  let bossModel = null;
+  let animator = null;
   const shardData = [];
   if (root) {
     bossObj = new THREE.Group();
@@ -111,10 +115,16 @@ export function createBossSystem(ctx = {}, deps = {}) {
     bossObj.position.set(b.x, 0, b.z);
     root.add(bossObj);
     bossReady = Promise.resolve()
-      .then(async () => (await tryGetModel(ctx, spec.model.local)) || (await loadFloorModel(ctx, spec.model.local, spec.model.height)))
+      .then(async () => {
+        const g = await loadIchimonjiModel(THREE);
+        bossClips = g.animations;
+        return cloneSkinned(THREE, g.scene);
+      })
       .then((m) => {
         if (!m || !bossObj) throw new Error('boss model missing');
-        normalizeModel(THREE, m, spec.model.height);
+        // Authored rig is centred on its origin; crown of the head is ~1.72 m. Scale the body to 1.85 m
+        // without re-centring on the asymmetric sword, scabbard and kasa.
+        m.scale.setScalar(spec.model.height / 1.72);
         fb.visible = false;
         armor.visible = false;
         sword.visible = false;
@@ -126,6 +136,8 @@ export function createBossSystem(ctx = {}, deps = {}) {
         });
         bossObj.add(m);
         groundSkinned(THREE, m);
+        bossModel = m;
+        animator = createBossAnimator(THREE, m, bossClips);
         bossObj.visible = true;
       })
       .catch((err) => {
@@ -647,8 +659,14 @@ export function createBossSystem(ctx = {}, deps = {}) {
       const cam = ctx.camera;
       const inArenaView = !cam || cam.position.z < -42;
       bossObj.visible = inArenaView && !(b.defeated && b.state !== 'bow' && b.state !== 'entrance');
-      if (b.state === 'stagger') bossObj.rotation.x = 0.25; else bossObj.rotation.x = 0;
-      if (b.state === 'bow') bossObj.rotation.x = Math.min(0.6, b.t * 0.4);
+      // Whole-body tilt only for the fallback figure; the rigged model bows / staggers with skeletal clips.
+      if (!animator) {
+        if (b.state === 'stagger') bossObj.rotation.x = 0.25; else bossObj.rotation.x = 0;
+        if (b.state === 'bow') bossObj.rotation.x = Math.min(0.6, b.t * 0.4);
+      } else {
+        bossObj.rotation.x = 0;
+      }
+      if (animator) animator.update(dt, b);
       if (b.lureArmed) bossObj.rotation.y = b.yaw + Math.PI * 0.8;
     }
   }
@@ -682,6 +700,8 @@ export function createBossSystem(ctx = {}, deps = {}) {
     isDefeated: () => b.defeated,
     state: b,
     ready: bossReady,
+    animator: () => animator,
+    model: () => bossModel,
     update,
     snapshot,
     dispose() { offLocale(); events.clear(); pool.dispose(); if (overlayEl) overlayEl.parentNode?.removeChild?.(overlayEl); if (root) disposeObject(root); },
