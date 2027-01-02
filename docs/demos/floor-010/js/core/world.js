@@ -622,6 +622,40 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
   culmInst.instanceMatrix.needsUpdate = true;
   if (culmInst.instanceColor) culmInst.instanceColor.needsUpdate = true;
   leafInst.instanceMatrix.needsUpdate = true;
+  // 町北門「入林三則」木牌前的視線淨空：鄰近竹株的中層葉卡會垂到木牌前方擋住文字，
+  // 只把這些葉卡沿 Y 軸縮小並上移，使葉卡底緣高於木牌頂（約 2.9 m），竹幹與遠處竹冠不變。
+  {
+    const SIGN_CLEAR = { minX: 3.4, maxX: 6.8, minZ: 24.9, maxZ: 29.6, bottomY: 3.25 };
+    const leafBox = new THREE.Box3().setFromBufferAttribute(leafGeo.attributes.position);
+    const mtx = new THREE.Matrix4();
+    const box = new THREE.Box3();
+    const zone = new THREE.Box3(
+      new THREE.Vector3(SIGN_CLEAR.minX, 0.6, SIGN_CLEAR.minZ),
+      new THREE.Vector3(SIGN_CLEAR.maxX, 3.05, SIGN_CLEAR.maxZ),
+    );
+    let lifted = 0;
+    for (let i = 0; i < leaves.length; i++) {
+      leafInst.getMatrixAt(i, mtx);
+      box.copy(leafBox).applyMatrix4(mtx);
+      if (!box.intersectsBox(zone) || box.min.y >= SIGN_CLEAR.bottomY) continue;
+      const lf = leaves[i];
+      const localBottom = leafBox.min.y; // negative, geometry-space
+      const top = lf.y + leafBox.max.y * lf.s * lf.vy;
+      const span = top - SIGN_CLEAR.bottomY;
+      const fullSpan = leafBox.max.y - localBottom;
+      if (span <= 0.5 || fullSpan <= 0) continue;
+      const sy = span / fullSpan;
+      const y = SIGN_CLEAR.bottomY - localBottom * sy;
+      dummy.position.set(lf.x, y, lf.z);
+      dummy.rotation.set(0, lf.yaw, 0);
+      dummy.scale.set(lf.s, sy, lf.s);
+      dummy.updateMatrix();
+      leafInst.setMatrixAt(i, dummy.matrix);
+      lifted++;
+    }
+    leafInst.userData.signClearLifted = lifted;
+    leafInst.instanceMatrix.needsUpdate = true;
+  }
   culmInst.computeBoundingSphere();
   leafInst.computeBoundingSphere();
   root.add(culmInst, leafInst);
