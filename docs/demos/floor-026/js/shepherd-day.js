@@ -19,7 +19,7 @@ export function reach(a, most) { let r = most; while (r > BRANCHES + 6 && offSlo
 
 /** A line to walk along: smooth, clear of stones and bushes, and never under the branches or on the east slope. */
 export function createLine(points, solid = []) {
-  const line = [points[0].slice()]; for (let i = 1; i < points.length; i++) { const [a, b] = [points[i - 1], points[i]], n = ceil(hypot(b[0] - a[0], b[1] - a[1]) / 3); for (let k = 1; k <= n; k++) line.push([mix(a[0], b[0], k / n), mix(a[1], b[1], k / n)]); }
+  const line = [points[0].slice()]; for (let i = 1; i < points.length; i++) { const [a, b] = [points[i - 1], points[i]], n = max(1, ceil(hypot(b[0] - a[0], b[1] - a[1]) / 3)); for (let k = 1; k <= n; k++) line.push([mix(a[0], b[0], k / n), mix(a[1], b[1], k / n)]); }
   const near = solid.filter(s => !s.kind && line.some(p => hypot(s.x - p[0], s.z - p[1]) < s.r + 9)), out = (p, x, z, r) => { const dx = p[0] - x, dz = p[1] - z, d = hypot(dx, dz) || .01; if (d < r) { p[0] = x + dx / d * r; p[1] = z + dz / d * r; } };
   for (let k = 0; k < 50; k++) for (let i = 1; i < line.length - 1; i++) { const p = line[i], a = line[i - 1], b = line[i + 1]; for (const j of [0, 1]) p[j] += ((a[j] + b[j]) / 2 - p[j]) * .4; out(p, slope.x, slope.z, slope.r + 5); out(p, 0, 0, BRANCHES + 2); for (const s of near) out(p, s.x, s.z, s.r + .95); }
   const long = [0]; for (let i = 1; i < line.length; i++) long.push(long[i - 1] + hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]));

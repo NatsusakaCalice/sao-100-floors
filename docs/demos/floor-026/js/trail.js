@@ -10,13 +10,13 @@ export function track(points) {
 }
 /** Who walks: { x, z, facing, pace }. Keeps how far along they are (s) and how far to the side (beside). */
 export function createStepper(who) {
-  let beside = 0;
+  let beside = 0, pass = 0; // pass: on which side they go round you, kept until they are past
   return {
-    s: 0, reset(s = 0) { this.s = s; beside = 0; },
+    s: 0, reset(s = 0) { this.s = s; beside = pass = 0; },
     /** One step along line at speed metres a second. aside: metres to keep to the right. Returns true at the end. */
     step(line, dt, speed, you, aside = 0) {
       const p0 = line.at(this.s), f = p0.facing, dx = you.x - p0.x, dz = you.z - p0.z, ahead = dx * sin(f) + dz * cos(f), left = dx * cos(f) - dz * sin(f), inWay = ahead > -.7 && ahead < 3.2 && abs(left + aside) < 1.0, d = hypot(you.x - who.x, you.z - who.z);
-      const goal = inWay ? (left + aside > 0 ? left - 1.05 : left + 1.05) : -aside * clamp(min(this.s, line.length - this.s) / 2.5); beside += clamp(goal - beside, -dt * 1.5, dt * 1.5);
+      pass = inWay ? pass || (left + aside > 0 ? -1 : 1) : 0; const goal = inWay ? left + pass * 1.05 : -aside * clamp(min(this.s, line.length - this.s) / 2.5); beside += clamp(goal - beside, -dt * 1.5, dt * 1.5);
       const go = d < .72 && ahead > .1 && abs(left - beside) < .55 ? 0 : speed * (inWay ? .6 : 1); this.s = min(line.length, this.s + go * dt);
       const p = line.at(this.s), q = line.at(this.s + .9), way = this.s + .9 < line.length ? atan2(q.x - p.x, q.z - p.z) : p.facing, a = line.at(this.s - .8), b = line.at(this.s + .8), across = atan2(b.x - a.x, b.z - a.z) /* turns gradually at a corner */, x = p.x + cos(across) * beside, z = p.z - sin(across) * beside, moved = hypot(x - who.x, z - who.z);
       who.x = x; who.z = z; who.pace += (min(go + .2, moved / max(dt, .001)) - who.pace) * min(1, dt * 6); who.facing += turnTo(way - who.facing) * min(1, dt * 7); return this.s >= line.length - .02;

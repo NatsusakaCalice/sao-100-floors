@@ -9,7 +9,7 @@ const FOLD = [-1960, 360]; // the sheepfold, [x, z]
 const PATCHES = [
   { at: [300, -205], spread: 30, until: 39 }, { at: [235, -60], spread: 30, until: 47 }, { at: [120, -4], spread: 29, until: 53.5 },
   { at: [18, 31], by: [66, 16], spread: 17, until: 66 }, // up on the hilltop, where you can see them from the seat; `by`: past the end of the longest root, which lies across the straight way
-  { at: [300, 215], spread: 27, until: 72 },
+  { at: [300, 215], by: [64, 34], spread: 27, until: 72 }, // past Halden's stone, and the dog lying beside it
 ];
 export const LEAVES_FOLD = 1, SHEEP = 40, GOATS = 6;
 

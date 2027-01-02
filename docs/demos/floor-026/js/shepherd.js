@@ -17,7 +17,8 @@ const HOUSE = { x: -1925, z: 430 }, turnTo = a => atan2(sin(a), cos(a));
 export async function createShepherd({ scene, camera, flock, herd, solid, stone, day, speech, says, fine = true, met = false }) {
   const H = await createHalden({ fine }), B = flock.add('dog', { seed: .42 }, Dog), { life, route } = herd;
   const plan = createPlan({ route, solid, stone }); scene.add(H.mesh);
-  life.avoid({ x: stone.x, z: stone.z, r: .55, own: H }); solid.push({ x: stone.x, z: stone.z, r: .46 }, H, B);
+  life.avoid({ x: stone.x, z: stone.z, r: .55, own: H }); solid.push({ x: stone.x, z: stone.z, r: .46 }, H, B); life.guests.push(B);
+  const seated = { x: stone.x + Math.sin(stone.facing) * .3, z: stone.z + Math.cos(stone.facing) * .3, r: .78 }; // Halden on his stone, as one thing to go round
   let n = 0; const chance = () => hash(++n, 4177), between = (a, b) => a + (b - a) * chance();
   const you = { x: 0, y: 0, z: 0, speed: 0 }, near = (b, x, z) => hypot(b.x - x, b.z - z);
 
@@ -34,7 +35,11 @@ export async function createShepherd({ scene, camera, flock, herd, solid, stone,
   function go(b, dt, x, z, speed) {
     const s = sin(b.facing), c = cos(b.facing), dx = you.x - b.x, dz = you.z - b.z, d = hypot(dx, dz), ahead = dx * s + dz * c, left = dx * c - dz * s;
     if (d < 2.4 && ahead > .1 && abs(left) < .95 && near(b, x, z) > d) { const way = left > 0 ? -1 : 1; x = b.x + s * 1.2 + c * way * 1.4; z = b.z + c * 1.2 - s * way * 1.4; }
-    const was = b.facing, rest = life.stir(b, dt, { x, z, speed }); if (b === H) b.facing = was + clamp(turnTo(b.facing - was), -1.7 * dt, 1.7 * dt); /* he turns like an old man */ if (d < b.r + .34 && d > .001) { const k = (b.r + .34 - d) / d * min(1, dt * 6); b.x -= dx * k; b.z -= dz * k; } return rest;
+    if (b === B) { // he goes round Halden, and round whichever of the flock is next in his way
+      const to = { x, z, speed }; let first = null, least = 9; for (const o of [H.sits > .2 ? seated : H, ...(B.around ?? [])]) { const d = near(B, o.x, o.z), by = o !== B && d < least ? life.past(B, to, o) : to; if (by !== to) { first = by; least = d; } } if (first) ({ x, z } = first);
+    }
+    const was = b.facing, rest = life.stir(b, dt, { x, z, speed }); if (b === H) b.facing = was + clamp(turnTo(b.facing - was), -1.7 * dt, 1.7 * dt); /* he turns like an old man */ if (d < b.r + .34 && d > .001) { const k = (b.r + .34 - d) / d * min(1, dt * 6); b.x -= dx * k; b.z -= dz * k; }
+    if (b === B) { const ex = B.x - H.x, ez = B.z - H.z, e = hypot(ex, ez), gap = H.r + B.r; if (e < gap && e > .001) { B.x = H.x + ex / e * gap; B.z = H.z + ez / e * gap; } } return rest;
   }
   const halt = (b, dt) => life.stir(b, dt, null);
   function face(b, dt, angle, rate = 1.5) { const off = turnTo(angle - b.facing); b.facing += clamp(off, -1, 1) * min(1, dt * rate); return abs(off); }
@@ -93,7 +98,7 @@ export async function createShepherd({ scene, camera, flock, herd, solid, stone,
   const allowed = (x, z) => offSlope(x, z) > 3 && life.open(x, z, .6);
   /** Send him to a spot; once there he turns to `facing` and does `does`. */
   function settle(dt, to, facing, does) {
-    const far = near(B, to.x, to.z), moving = far > (B.pace > .1 ? .28 : .9); if (!moving) { halt(B, dt); if (B.pace < .1 && face(B, dt, facing, 2.2) > .25 && does !== 'stand') { B.does = 'stand'; return; } B.does = does; return; }
+    const far = near(B, to.x, to.z), moving = far > (B.pace > .1 ? .28 : .9) && !(far < 1.6 && hypot(you.x - to.x, you.z - to.z) < .75); /* unless you are on his spot: then he is near enough */ if (!moving) { halt(B, dt); if (B.pace < .1 && face(B, dt, facing, 2.2) > .25 && does !== 'stand') { B.does = 'stand'; return; } B.does = does; return; }
     B.does = 'stand'; if (B.sitting < .05 && B.lying < .05) go(B, dt, to.x, to.z, clamp(.6 + far * .8, .7, 3.6)); else halt(B, dt);
   }
   const stubborn = createStubborn({ dog: B, you, go, halt, face, bed, beside, says });
@@ -152,16 +157,17 @@ export async function createShepherd({ scene, camera, flock, herd, solid, stone,
   // ---- The rest of his day ----
   function keepToDay(dt, P) {
     if (P.how === 'home') { // on his way down to Longfold; once you can't see him, he is there
-      if (!seen(H.x, H.z)) { H.home = true; return 'home'; } H.wantsSeat = null; if (H.sits > 0) return halt(H, dt), 'wait'; goTo(dt, { x: H.x < -60 ? -640 : -150, z: H.x < -60 ? 160 : 40 }); return 'walk';
+      if (H.home || !seen(H.x, H.z)) { H.home = true; return 'home'; } H.wantsSeat = null; if (H.sits > 0) return halt(H, dt), 'wait'; goTo(dt, H.x < -560 ? HOUSE : { x: H.x < -60 ? -640 : -150, z: H.x < -60 ? 160 : 40 }); return 'walk'; // on past where you can follow him
     }
     if (H.home || (late(P) > 14 && !seen(H.x, H.z) && !seen(P.x, P.z))) { H.home = false; put(P); }
     if (P.how === 'sit') {
       const left = late(P); if (H.wantsSeat) { halt(H, dt); H.pace = 0; return 'sit'; }
+      if (left < 1.8 && hypot(you.x - P.x, you.z - P.z) < .8 && H.sits <= 0) { halt(H, dt); way = null; return 'wait'; } // you are in his place: he waits until you move
       if (left > .30) { H.sits > 0 ? halt(H, dt) : left > 3.2 ? goTo(dt, { x: P.x + sin(P.facing) * 2.6, z: P.z + cos(P.facing) * 2.6 }) : go(H, dt, P.x, P.z, .75); return 'walk'; }
       halt(H, dt); if (H.pace < .06 && face(H, dt, P.facing, 1.7) < .05) { H.facing = P.facing; H.wantsSeat = { up: stone.top }; actFor = 6; act = 'sit'; } return 'sit';
     }
     H.wantsSeat = null; if (H.sits > 0) { halt(H, dt); return 'wait'; }
-    if (P.how === 'stand') { idle = 'dog'; idles = 1; if (late(P) > 1.2) { goTo(dt, P); return 'stand'; } halt(H, dt); face(H, dt, P.facing); return 'stand'; } // he waits for Burr, who won't come; then he goes round
+    if (P.how === 'stand') { idle = 'dog'; idles = 1; if (late(P) > 1.2) { goTo(dt, P); return 'walk'; } halt(H, dt); face(H, dt, P.facing); return 'stand'; } // he waits for Burr, who won't come; then he goes round
     if (P.how === 'line') { const off = P.line.nearest(H.x, H.z), q = P.line.at(off); if (near(H, q.x, q.z) > 6) { goTo(dt, P.line.at(max(off, min(P.s, off + 30)))); return 'walk'; } way = null; along(H, dt, P.line, P.s); return 'walk'; }
     const far = late(P); if (far > 30) { goTo(dt, P); return 'walk'; } way = null; const ahead = (P.x - H.x) * P.tx + (P.z - H.z) * P.tz; go(H, dt, P.x + P.tx * 1.6, P.z + P.tz * 1.6, clamp(P.speed + .35 * ahead, 0, max(1.9, P.speed + .5))); return far < 14 ? 'flock' : 'walk';
   }
