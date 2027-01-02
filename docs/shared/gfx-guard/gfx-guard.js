@@ -4,14 +4,37 @@ import { disposeObjectSubtree, resetShadows } from './resources.js';
 export { disposeObjectSubtree } from './resources.js';
 
 export const FLOOR_GFX_DISPOSE_EVENT = 'aincrad:dispose-floor-gfx';
+const FALLBACK_PARAM = 'gfx-fallback';
 export const GFX_TIERS = Object.freeze(['high', 'medium', 'low', 'safe']);
 
 export const TIER_PRESETS = Object.freeze({
-  high: Object.freeze({ pixelRatioCap: 2, enableShadows: true, useComposer: true, particleScale: 1 }),
-  medium: Object.freeze({ pixelRatioCap: 1.5, enableShadows: true, useComposer: true, particleScale: 0.6 }),
-  low: Object.freeze({ pixelRatioCap: 1, enableShadows: false, useComposer: false, particleScale: 0.25 }),
-  safe: Object.freeze({ pixelRatioCap: 0.75, enableShadows: false, useComposer: false, particleScale: 0 }),
+  high: Object.freeze({
+    pixelRatioCap: 1.55, enableShadows: true, shadowMapScale: 1, useComposer: true,
+    particleScale: 1, crowdScale: 1, foliageScale: 1, outlineLevel: 'desktop',
+  }),
+  medium: Object.freeze({
+    pixelRatioCap: 1.25, enableShadows: true, shadowMapScale: 0.5, useComposer: true,
+    particleScale: 0.6, crowdScale: 0.6, foliageScale: 0.6, outlineLevel: 'phone',
+  }),
+  low: Object.freeze({
+    pixelRatioCap: 1, enableShadows: false, shadowMapScale: 0, useComposer: false,
+    particleScale: 0.25, crowdScale: 0.25, foliageScale: 0.25, outlineLevel: 'off',
+  }),
+  safe: Object.freeze({
+    pixelRatioCap: 0.75, enableShadows: false, shadowMapScale: 0, useComposer: false,
+    particleScale: 0, crowdScale: 0.25, foliageScale: 0.1, outlineLevel: 'off',
+  }),
 });
+
+// 技術手冊 §0 的行動端像素比上限。
+const MOBILE_PIXEL_RATIO_CAP = 1.25;
+// 低於 SLOW_FPS 算慢。低於 STUCK_FPS 時動態解析度會把長幀當成載入而略過，不能等它先降到底。
+const SLOW_FPS = 22;
+const STUCK_FPS = 4;
+
+// iPadOS 預設自稱 Macintosh，只能靠觸控點數分辨。
+const isMobile = (nav) => !!nav?.userAgentData?.mobile || /Android|iPhone|iPad|iPod/i.test(nav?.userAgent ?? '') ||
+  (nav?.maxTouchPoints > 1 && /Macintosh/i.test(nav?.userAgent ?? ''));
 
 export function detectHardwareTier(gl, host = globalThis) {
   let gpu = '';
@@ -23,27 +46,30 @@ export function detectHardwareTier(gl, host = globalThis) {
   const nav = host.navigator;
   if (nav?.deviceMemory <= 2 || nav?.hardwareConcurrency <= 2 ||
       /intel.*(?:hd graphics (?:[2-5]\d{3})|uhd graphics 6\d\d)/i.test(gpu)) return 'low';
-  if (nav?.deviceMemory <= 4 || nav?.hardwareConcurrency <= 4 ||
-      nav?.userAgentData?.mobile || /Android|iPhone|iPad/i.test(nav?.userAgent ?? '')) return 'medium';
+  if (nav?.deviceMemory <= 4 || nav?.hardwareConcurrency <= 4 || isMobile(nav)) return 'medium';
   return 'high';
 }
 
 export function createGfxGuard({
   renderer, canvas = renderer?.domElement, scene, gl = renderer?.getContext?.(), composer,
   dynres, keep = [], resources = [], tier: preferredTier = null, highPixelRatioCap = TIER_PRESETS.high.pixelRatioCap,
-  standalone = true, closeImageBitmaps = true, restoreTimeoutMs = 5000,
+  standalone = true, ownRenderer = true, closeImageBitmaps, restoreTimeoutMs = 5000,
   pauseLoop, resumeLoop, restore, onTierChange,
   onError = (error) => console.warn('[gfx-guard]', error),
 } = {}) {
   const doc = canvas?.ownerDocument ?? globalThis.document;
   const win = doc?.defaultView ?? globalThis.window;
   const page = win?.location;
-  const urlTier = new URLSearchParams(page?.search).get('gfx');
+  const params = new URLSearchParams(page?.search);
+  const urlTier = params.get('gfx');
   const forced = GFX_TIERS.includes(urlTier) ? urlTier : null;
+  // 中斷後重載留下的標記，玩家改過畫質就作廢。
+  let fallback = params.get(FALLBACK_PARAM) === 'safe';
   const hardwareTier = detectHardwareTier(gl, win);
   const protectedResources = new Set(keep);
   const extra = new Set(resources);
   const released = new WeakSet();
+  const rebuilders = new Set();
   const lifetime = new AbortController();
   const originalShadows = renderer?.shadowMap?.enabled;
   let preference = GFX_TIERS.includes(preferredTier) ? preferredTier : null;
@@ -60,7 +86,8 @@ export function createGfxGuard({
 
   const ui = createRecoveryUi(doc, () => {
     const url = new URL(page.href);
-    url.searchParams.set('gfx', 'safe');
+    url.searchParams.delete('gfx');
+    url.searchParams.set(FALLBACK_PARAM, 'safe');
     page.replace(url.href);
   }, () => {
     const url = new URL('../../index.html', import.meta.url).href;
@@ -72,23 +99,30 @@ export function createGfxGuard({
   function selectTier() {
     // 網址參數供測試強制指定；玩家的畫質設定不能越過軟體渲染的保護。
     if (forced) return forced;
-    return hardwareTier === 'safe' ? 'safe' : preference ?? hardwareTier;
+    return hardwareTier === 'safe' || fallback ? 'safe' : preference ?? hardwareTier;
   }
 
-  function applyShadows() {
+  function syncShadows(recompile = false) {
+    if (!originalShadows || !renderer?.shadowMap) return;
+    const { enabled } = renderer.shadowMap;
+    // 關閉 autoUpdate 的靜態陰影也要重畫一次。
+    if (enabled) renderer.shadowMap.needsUpdate = true;
+    resetShadows([scene, ...extra, ...protectedResources], { enabled, recompile, keep: protectedResources });
+  }
+
+  // 自動降檔多半發生在戰鬥中，不重新編譯。玩家在選單改畫質時才重編，省下之後每幀的陰影取樣。
+  function applyShadows(reason) {
     const shadows = renderer?.shadowMap;
     const enabled = !!originalShadows && TIER_PRESETS[tier].enableShadows;
     if (!shadows || shadows.enabled === enabled) return;
     shadows.enabled = enabled;
-    // 關閉 autoUpdate 的靜態陰影也要重畫一次。
-    if (enabled) shadows.needsUpdate = true;
-    resetShadows([scene, ...extra, ...protectedResources], { enabled, keep: protectedResources });
+    syncShadows(enabled || reason !== 'slow-frames');
   }
 
   function setTier(next, reason) {
     if (tier === next) return;
     tier = next;
-    applyShadows();
+    applyShadows(reason);
     onTierChange?.({ tier, config: TIER_PRESETS[tier], reason });
   }
 
@@ -126,10 +160,15 @@ export function createGfxGuard({
     state = 'restoring';
     try {
       // Three.js 先恢復自己的 renderer；裸 WebGL 由呼叫端重建 GPU 物件。
-      if (!renderer && !restore) throw new Error('原生 WebGL 需要 restore 回呼重建繪圖資源');
+      if (!renderer && !restore && !rebuilders.size) throw new Error('原生 WebGL 需要 restore 回呼重建繪圖資源');
+      for (const rebuildOne of rebuilders) {
+        await rebuildOne({ signal });
+        if (signal.aborted) return;
+      }
       await restore?.({ signal });
       if (signal.aborted) return;
-      applyShadows();
+      // 陰影貼圖的像素隨 context 消失，不自動更新的燈光要再畫一次。
+      if (renderer?.shadowMap?.enabled) syncShadows();
       resetTiming();
       dynres?.reset?.(win?.performance?.now() ?? performance.now());
       state = 'ready';
@@ -153,16 +192,17 @@ export function createGfxGuard({
     }
     const elapsed = now - previousTime;
     previousTime = now;
-    const atResolutionFloor = !dynres?.on || dynres.scale <= dynres.config.floor + 1e-6;
-    if (!atResolutionFloor || !(elapsed > 0 && elapsed <= 500)) {
+    if (!(elapsed > 0)) {
       resetTiming();
       previousTime = now;
       return true;
     }
-    sampleTime += elapsed;
+    // 切到背景由 visibilitychange 處理，這裡的長幀都是真的卡。夾住上限，單次停頓就不足以降檔。
+    sampleTime += Math.min(elapsed, 1000);
     samples++;
     if (sampleTime < 1000) return true;
-    slowFor = samples * 1000 / sampleTime < 22 ? slowFor + sampleTime : 0;
+    const atResolutionFloor = !dynres?.on || dynres.scale <= dynres.config.floor + 1e-6;
+    slowFor = samples * 1000 / sampleTime < (atResolutionFloor ? SLOW_FPS : STUCK_FPS) ? slowFor + sampleTime : 0;
     sampleTime = 0;
     samples = 0;
     if (slowFor >= 3200 && now - lastDrop >= 30_000) {
@@ -179,11 +219,15 @@ export function createGfxGuard({
 
   function disposeSubtree(root, { keep: localKeep = [], liveRoots = [], resources: retired = [] } = {}) {
     untrack(...retired);
-    return disposeObjectSubtree(root, {
-      resources: retired,
+    const stats = disposeObjectSubtree(root, {
+      resources: retired, renderer,
       keep: [...protectedResources, ...localKeep], liveRoots: [scene, ...extra, ...liveRoots],
-      closeImageBitmaps, onError, released,
+      // 場景外的快取可能還要用同一張底圖，關掉就救不回來，所以換區時預設不關。
+      closeImageBitmaps: closeImageBitmaps === true, onError, released,
     });
+    // 低檔時新區帶來的燈光也要一起靜音。
+    if (!renderer?.shadowMap?.enabled) syncShadows();
+    return stats;
   }
 
   function destroy() {
@@ -201,11 +245,17 @@ export function createGfxGuard({
     if (wasReady) report(pauseLoop);
     ui.hide();
     result = disposeObjectSubtree(scene, {
-      keep: protectedResources, resources: extra, detach: false, closeImageBitmaps, onError, released,
+      keep: protectedResources, resources: extra, detach: false, closeImageBitmaps: closeImageBitmaps !== false, renderer, onError, released,
     });
     if (!protectedResources.has(composer) && !extra.has(composer)) report(() => composer?.dispose?.());
-    report(() => renderer?.dispose?.());
-    report(() => renderer?.forceContextLoss?.());
+    if (ownRenderer) {
+      report(() => renderer?.dispose?.());
+      report(() => renderer?.forceContextLoss?.());
+    } else if (renderer?.shadowMap) {
+      renderer.shadowMap.enabled = originalShadows;
+      resetShadows(protectedResources, { enabled: originalShadows, keep: protectedResources });
+    }
+    rebuilders.clear();
     extra.clear();
     protectedResources.clear();
     return result;
@@ -232,13 +282,21 @@ export function createGfxGuard({
     setPreference(next) {
       if (state === 'disposed' || (next !== null && !GFX_TIERS.includes(next))) return;
       preference = next;
+      if (fallback) {
+        fallback = false;
+        report(() => {
+          const url = new URL(page.href);
+          url.searchParams.delete(FALLBACK_PARAM);
+          win.history.replaceState(win.history.state, '', url.href);
+        });
+      }
       resetTiming();
       setTier(selectTier(), 'preference');
     },
     pixelRatio(base = win?.devicePixelRatio ?? 1) {
       const cap = tier === 'high' && Number.isFinite(highPixelRatioCap) && highPixelRatioCap > 0
         ? highPixelRatioCap : TIER_PRESETS[tier].pixelRatioCap;
-      return Math.min(Number.isFinite(base) && base > 0 ? base : 1, cap);
+      return Math.min(Number.isFinite(base) && base > 0 ? base : 1, cap, isMobile(win?.navigator) ? MOBILE_PIXEL_RATIO_CAP : Infinity);
     },
     beginFrame,
     render(root, camera, delta) {
@@ -252,6 +310,10 @@ export function createGfxGuard({
     protect(...values) { if (state !== 'disposed') for (const value of values) protectedResources.add(value); },
     track(value) { if (state !== 'disposed') extra.add(value); return value; },
     untrack,
+    onRestore(rebuildOne) {
+      if (state !== 'disposed') rebuilders.add(rebuildOne);
+      return () => rebuilders.delete(rebuildOne);
+    },
     disposeSubtree,
     destroy,
   };

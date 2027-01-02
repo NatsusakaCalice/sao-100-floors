@@ -1,15 +1,16 @@
 const object = (value) => value !== null && typeof value === 'object';
 const list = (value) => Array.isArray(value) ? value : [value];
-// onBeforeCompile 拿到的 uniforms 混有 Three.js 每幀填入的環境、燈光與陰影貼圖，這些不屬於材質。
-const RENDERER_UNIFORM = /^(?:envMap|ltc_[12]|spotLightMap|transmissionSamplerMap|\w+ShadowMap)$/;
+// 編譯後的 uniforms 混有 Three.js 每幀填入的環境、燈光、陰影與共用查表貼圖，這些不屬於材質。
+const RENDERER_UNIFORM = /^(?:envMap|ltc_[12]|dfgLUT|spotLightMap|transmissionSamplerMap|\w+ShadowMap)$/;
 
 // 收集所有權；材質參照貼圖，RenderTarget、骨架與實例網格則可能自行釋放附屬資源。
-function collect(roots, omit = null) {
+function collect(roots, { omit = null, renderer = null } = {}) {
   const resources = new Map();
   const owned = new Map();
   const persistent = new Set();
   const visited = new Set();
   const uniforms = new Set();
+  const slotted = new Set();
 
   function remember(value, kind) {
     if (!object(value) || resources.has(value) || typeof value.dispose !== 'function') return false;
@@ -18,8 +19,18 @@ function collect(roots, omit = null) {
     return true;
   }
 
+  // slotted 是材質或場景自己掛著的貼圖。只在編譯後的 uniforms 找到的多半是模組共用的雜訊圖。
   function texture(value) {
-    if (value?.isTexture) remember(value, 'textures');
+    if (!value?.isTexture) return;
+    remember(value, 'textures');
+    slotted.add(value);
+  }
+
+  function compiled(table) {
+    for (const [name, entry] of Object.entries(table ?? {})) {
+      if (RENDERER_UNIFORM.test(name)) continue;
+      for (const value of list(entry?.value)) if (value?.isTexture) remember(value, 'textures');
+    }
   }
 
   function attachments(owner, values) {
@@ -46,9 +57,8 @@ function collect(roots, omit = null) {
     }
     uniform(value.uniforms);
     uniform(value.userData?.uniforms);
-    for (const [name, entry] of Object.entries(value.userData?.shader?.uniforms ?? {})) {
-      if (!RENDERER_UNIFORM.test(name)) uniform(entry);
-    }
+    // onBeforeCompile 直接塞進 shader.uniforms 的貼圖，只有渲染器留著完整的一份。
+    compiled(renderer?.properties?.get?.(value)?.uniforms ?? value.userData?.shader?.uniforms);
   }
 
   // 水面、反射面等擴充節點用自己的 dispose() 釋放內部緩衝。
@@ -94,19 +104,28 @@ function collect(roots, omit = null) {
       remember(item, 'other');
     }
   }
-  return { resources, owned, persistent, visited };
+  return { resources, owned, persistent, visited, slotted };
 }
 
 // 和 Three.js 判斷材質是否受光的條件相同，其餘材質的 shader 沒有陰影取樣。
 const lit = (value) => value.isMeshStandardMaterial || value.isMeshPhongMaterial || value.isMeshLambertMaterial ||
   value.isMeshToonMaterial || value.isShadowMaterial || (value.isShaderMaterial && value.lights === true);
 
-// 執行中開關陰影時，已編譯的 shader 仍會取樣舊的陰影貼圖，要重新編譯並放掉貼圖。
-export function resetShadows(roots, { enabled = false, keep = new Set() } = {}) {
+const muted = new WeakMap();
+
+// 關閉陰影後，已編譯的 shader 仍會取樣舊的陰影貼圖。把強度歸零就看不到，也不必當場重新編譯。
+// 太舊的 Three.js 沒有強度可調，只能重新編譯。
+export function resetShadows(roots, { enabled = false, recompile = false, keep = new Set() } = {}) {
   const { resources, persistent, visited } = collect(roots);
   for (const { isLight, shadow } of visited) {
     if (!isLight || !shadow) continue;
-    if (enabled) { shadow.needsUpdate = true; continue; }
+    if (enabled) {
+      if (muted.has(shadow)) { shadow.intensity = muted.get(shadow); muted.delete(shadow); }
+      shadow.needsUpdate = true;
+      continue;
+    }
+    if (typeof shadow.intensity !== 'number') recompile = true;
+    else if (!muted.has(shadow)) { muted.set(shadow, shadow.intensity); shadow.intensity = 0; }
     for (const slot of ['map', 'mapPass']) {
       const target = shadow[slot];
       if (!target || keep.has(target) || persistent.has(target)) continue;
@@ -114,7 +133,7 @@ export function resetShadows(roots, { enabled = false, keep = new Set() } = {}) 
       shadow[slot] = null;
     }
   }
-  for (const [value, kind] of resources) if (kind === 'materials' && lit(value)) value.needsUpdate = true;
+  if (recompile) for (const [value, kind] of resources) if (kind === 'materials' && lit(value)) value.needsUpdate = true;
 }
 
 function images(tex) {
@@ -125,15 +144,15 @@ function images(tex) {
 const counts = () => ({ geometries: 0, materials: 0, textures: 0, targets: 0, other: 0, bitmaps: 0 });
 
 export function disposeObjectSubtree(root, {
-  keep = [], liveRoots = [], resources = [], detach = true, closeImageBitmaps = true,
+  keep = [], liveRoots = [], resources = [], detach = true, closeImageBitmaps = true, renderer = null,
   onError = (error) => console.warn('[gfx-guard] 清理資源失敗', error),
   released = new WeakSet(),
 } = {}) {
   const stats = counts();
-  const retiring = collect([root, ...resources]);
+  const retiring = collect([root, ...resources], { renderer });
   const protectedObjects = new Set([...keep, ...retiring.persistent]);
-  const retained = collect(protectedObjects);
-  const remaining = collect(liveRoots, root);
+  const retained = collect(protectedObjects, { renderer });
+  const remaining = collect(liveRoots, { omit: root, renderer });
   const protectedResources = new Map([...remaining.resources, ...retained.resources]);
   const delegated = new Set();
   const ownersByPart = new Map();
@@ -172,7 +191,7 @@ export function disposeObjectSubtree(root, {
     if (kind === 'textures' && value.isRenderTargetTexture) continue;
     const wasReleased = released.has(value);
     attempt(value, kind, () => value.dispose());
-    if (wasReleased || !closeImageBitmaps || kind !== 'textures') continue;
+    if (wasReleased || !closeImageBitmaps || !retiring.slotted.has(value)) continue;
     for (const image of images(value)) {
       if (!protectedImages.has(image)) attempt(image, 'bitmaps', () => image.close());
     }
