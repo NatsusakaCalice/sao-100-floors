@@ -11,8 +11,9 @@ import { consignBox, fronts, hallBox, lines, plazaHalls, world } from './city2-p
 import { anchors } from './city2-contract.js';
 import { dress, workMaterial } from './wisteria-works.js';
 import { MAP, bake, cover, lobes, parentOf, puffs } from './wisteria-crown.js';
+import { apron, paths, spot as passSpot } from './pass-plan.js';
 import { FLIES, RINGS, TRAIL, createShy, createStir, wadeAt } from './stir.js';
-import { APART, FLOORS, OCULUS, NAVE, RING, STREAM, arches, benches, canopy, feet, keepers, lanterns, pillars, nave, span } from './wisteria-plan.js';
+import { APART, FLOORS, OCULUS, NAVE, RING, STREAM, arches, benches, canopy, feet, keepers, lanterns, pillars, nave, rooted, span } from './wisteria-plan.js';
 
 const { sin, cos, abs, min, max, hypot, floor, atan2, sqrt, PI } = Math;
 const f = (x) => (Number.isInteger(x) ? x + '.' : String(x));
@@ -335,10 +336,12 @@ void main(){float d=distance(vAt,uEye);if(chaos(gl_FragCoord.xy+.5)<uVeil)discar
   }
   many(strip, hung.length, { spot: [4, hung.flatMap((o) => o.slice(0, 4))], size: [3, hung.flatMap((o) => o.slice(4))] }, shader({
     vertexShader: `attribute vec4 spot;attribute vec3 size;varying vec3 vAt;varying vec2 vUv;varying vec3 vCol;varying vec4 vSize;
+// 花門上的花是門外那片花海的顏色。
+vec3 gateHue(int i){return i==0?vec3(.20,.38,.98):i==1?vec3(.46,.22,.90):i==2?vec3(1.,.95,.76):i==3?vec3(1.,.40,.10):vec3(.96,.34,.52);}
 void main(){float x=position.x,v=-position.y;vec3 p=vec3(spot.x,spot.y-v*size.y,spot.z);vec2 ax=vec2(cos(spot.w),-sin(spot.w)),nr=vec2(sin(spot.w),cos(spot.w));p.xz+=ax*x*size.x+nr*(v*v*.22*sin(uClock*1.1+spot.x*.3+spot.z*.2));
  // 人走近，花簾往兩邊讓。
- vec2 away=p.xz-uEye.xz;float r=length(away);p.xz+=away/max(r,.1)*.55*v*smoothstep(3.2,.6,r);
- vAt=p;vUv=vec2(x+.5,v);vCol=size.z<0.?vec3(.96,.93,.98):mix(hue(spot.xz),vec3(.95,.86,1.),.14);vSize=vec4(size.xy,abs(size.z),span(spot.xz));gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
+ vec2 away=p.xz-mix(uEye.xz,uHero.xz,step(.01,uHero.w));float r=length(away);p.xz+=away/max(r,.1)*.55*v*smoothstep(2.6,.4,r);
+ vAt=p;vUv=vec2(x+.5,v);vCol=size.z<0.?vec3(.96,.93,.98):size.z>=3000.?gateHue(int((size.z-3000.)/100.)):mix(hue(spot.xz),vec3(.95,.86,1.),.14);vSize=vec4(size.xy,abs(size.z),span(spot.xz));gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);}`,
     fragmentShader: `varying vec3 vAt;varying vec2 vUv;varying vec3 vCol;varying vec4 vSize;${racemeGLSL}
 void main(){if(vUv.y*vSize.y<.55*chaos(vec2(floor(vUv.x*vSize.x/.42),vSize.z))*min(1.,vSize.y*.5)+.5*pow(abs(vUv.x*2.-1.),3.)*min(1.,vSize.y*.4))discard;float d=distance(vAt,uEye),px=(abs(dFdx(vUv.y))+abs(dFdy(vUv.y)))*vSize.y;vec4 k=raceme(vUv,vSize.x,vSize.y,.42,vSize.z,vCol,px);if(k.a<.5)discard;gl_FragColor=vec4(misty(flowerLight(k.rgb,vAt,vAt-uEye,.55+.45*vUv.y,vSize.w),d),1.);}`,
   }), 'hung');
@@ -533,8 +536,9 @@ void main(){if(vUv.y*vSize.y<.55*chaos(vec2(floor(vUv.x*vSize.x/.42),vSize.z))*m
 
   // ---- 地面：一張平面，石、花圃、水和年輪都在著色器裡 ----
   // 先把「哪裡是鋪石」存成一張小圖：離街道、房子和任務點多遠。
-  const SIZE = 1024,
-    WIDE = 1840,
+  // 五個牆角離城心一千一百公尺，圖要蓋得到。
+  const SIZE = 1280,
+    WIDE = 2260,
     plan = new Uint8Array(SIZE * SIZE);
   {
     const far = 30,
@@ -573,6 +577,14 @@ void main(){if(vUv.y*vSize.y<.55*chaos(vec2(floor(vUv.x*vSize.x/.42),vSize.z))*m
     block(consignBox.x, consignBox.z, consignBox.angle, consignBox.hw, consignBox.hd, 5);
     for (const p of anchors()) disc(p.x, p.z, 3);
     for (const o of benches) disc(o.x, o.z, 2.1);
+    // 通往五座花門的小路，和門前的空地。
+    paths(rooted()).forEach(({ pts }, i) => {
+      for (let k = 1; k < pts.length; k++) path([pts[k - 1].x, pts[k - 1].z], [pts[k].x, pts[k].z], 1.7);
+      const a = passSpot(i, apron.from - 2),
+        b = passSpot(i, apron.to);
+      path([a.x, a.z], [b.x, b.z], apron.half);
+      disc(a.x, a.z, 15);
+    });
     for (const r of walks) for (let k = 1; k < r.points.length; k++) path(r.points[k - 1], r.points[k], 2);
     // 城門內側的石板地。
     for (let i = 0; i < 5; i++) ((p) => block(p.x, p.z, -i * step, i === 1 ? 62 : 24, 42, 0))(world(i, gate - 40, 0));
@@ -749,9 +761,15 @@ vec3 braid(float r,float th,float R,float A,float k){vec3 o=vec3(9.,0.,0.);for(f
     p.push(0, 0.046, 0);
     for (let k = 0; k < 5; k++) p.push(...at(k, gate + 2));
     for (let k = 0; k < 5; k++) i.push(0, 1 + ((k + 1) % 5), 1 + k);
+    // 花門的石板鋪出牆外，接上花海的坡。
+    for (let k = 0; k < 5; k++) {
+      const n = p.length / 3;
+      for (const [r, x] of [[apron.from, -apron.half], [apron.from, apron.half], [apron.to, apron.half], [apron.to, -apron.half]]) ((q) => p.push(q.x, 0.046, q.z))(passSpot(k, r, x));
+      i.push(n, n + 1, n + 2, n, n + 2, n + 3);
+    }
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.Float32BufferAttribute(p, 3));
-    g.setAttribute('normal', new T.Float32BufferAttribute(Array.from({ length: 6 }, () => [0, 1, 0]).flat(), 3));
+    g.setAttribute('normal', new T.Float32BufferAttribute(Array.from({ length: p.length / 3 }, () => [0, 1, 0]).flat(), 3));
     g.setIndex(i);
     ground.side = T.DoubleSide;
     const m = keep(new T.Mesh(g, ground), 'ground');

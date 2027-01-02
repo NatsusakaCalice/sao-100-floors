@@ -1,7 +1,8 @@
-import { gate, step, R, tower, center } from './layout.js';
+import { corner, gate, step, R, tower, center } from './layout.js';
 import { fields } from './field-plan.js';
 import { worlds } from './realm-plan.js';
 import { inward } from './spire-plan.js';
+import { nearest, porch } from './pass-plan.js';
 
 // 由鏡頭的位置判斷身在何處。光、霧、店面、花海和收音都照這裡回報的地方準備，
 // 選單裡的機位只是一個進場的起點，走開以後就不再作準。
@@ -35,6 +36,8 @@ function region(p) {
     if (s === 1 && outward(p, 1) < 340) return 'S01';
     return 'A0' + ((s < 0 ? i : s) + 1);
   }
+  const out = porch(p);
+  if (out >= 0) return fields[out];
   // 五個星角是五行世界，星角之間是花海。
   const across = Math.abs(p.x * Math.cos(i * step) + p.z * Math.sin(i * step)),
     span = gate * Math.tan(step / 2);
@@ -43,6 +46,16 @@ function region(p) {
     return Math.hypot(p.x - center[0], p.z - center[2]) < 216 ? 'S03' : worlds[1];
   }
   return fields[Math.floor(turn) % 5];
+}
+
+// 人還在城門裡，門外是哪裡。花要先種好，跨過門檻才不會一下子冒出來。不在門邊時為 null。
+export function beyond(p) {
+  if (p.y > 40) return null;
+  const [k, x, r] = nearest(p);
+  if (Math.abs(x) < 46 && r > corner - 62 && r < corner + 12) return fields[k];
+  const i = Math.round(turnOf(p)) % 5,
+    out = outward(p, i);
+  return i !== 1 && out > gate - 46 && out <= gate && Math.abs(p.x * Math.cos(i * step) + p.z * Math.sin(i * step)) < 46 ? worlds[i] : null;
 }
 
 export function whereabouts() {

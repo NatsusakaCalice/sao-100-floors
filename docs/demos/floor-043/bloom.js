@@ -17,6 +17,7 @@ import {
   band,
   recipes,
 } from './field-plan.js';
+import { bloomReach, reachGLSL, reachOf, swathe } from './reach-plan.js';
 import { clock, slots, patches, revision } from './field-events.js';
 import {
   breeze,
@@ -33,6 +34,13 @@ export { fields };
 export const fieldEye = { value: new T.Vector3() };
 // 拔劍時緊貼鏡頭的花壓低，免得擋住對手。0 是原樣，1 是壓到最低。
 export const hush = { value: 0 };
+// 每一株畫到多遠，花海和五境各一組。著色器照它把花從根部長出來。
+const verge = { field: { reachOf_: { value: new T.Vector2(30, 11) }, thrift: { value: 1 } }, realm: { reachOf_: { value: new T.Vector2(24, 9.5) }, thrift: { value: 1 } } };
+export function setReach(kind, budget) {
+  const { far, floor } = bloomReach[kind](budget);
+  verge[kind].reachOf_.value.set(far, floor);
+  verge[kind].thrift.value = budget;
+}
 export function footing(id, p) {
   const i = fields.indexOf(id);
   if (i < 0) return null;
@@ -58,6 +66,7 @@ export function material(i, shadow = false, realm = -1) {
       flow,
       fieldEye,
       hush,
+      ...verge[realm < 0 ? 'field' : 'realm'],
       baseHue: { value: new T.Color(species[i][1]) },
       hue: { value: new T.Color(realm < 0 ? species[i][1] : profiles[realm][3]) },
       paleHue: { value: new T.Color(realm < 0 ? species[i][2] : profiles[realm][4]) },
@@ -66,6 +75,7 @@ export function material(i, shadow = false, realm = -1) {
     s.vertexShader =
       currentGLSL +
       swellGLSL +
+      reachGLSL(realm < 0 ? 'field' : 'realm') +
       `
  float windAt(vec2 p){return current(p)${realm < 0 ? `+1.15*swell(p,${vec(gusts[i])})` : ''};}
  attribute vec4 plot,gene;
@@ -142,7 +152,10 @@ export function material(i, shadow = false, realm = -1) {
  transformed.y-=dot(transformed.xz,lean*.78+fold*.33)*f;
  transformed.xz+=offset;
  transformed.y+=dot(slope,transformed.xz)*crush;
- transformed.y-=.014+smoothstep(20.,30.,d)*1.24;
+ // 走近時從根部長高，走遠時縮回去。
+ float rooted=grown(gene.x*.99609375,distance(plot.xz,fieldEye.xz));
+ transformed*=vec3(.35+.65*rooted,rooted,.35+.65*rooted);
+ transformed.y-=.014+.3*(1.-rooted);
  transformed+=plot.xyz;
  ${realm === 1 ? 'transformed.y+=.019+.018*sin(gardenTime*2.+plot.z*2.+plot.x*.81);transformed.xz+=vec2(.059,-.07)*sin(gardenTime*1.42+plot.x*.7);' : ''}
  ${
@@ -279,6 +292,7 @@ function dress(i) {
   look.toPale.value.fromArray(ratio(pale));
   look.toDeep.value.fromArray(ratio(deep));
 }
+const swatheEdge = { value: new T.Vector4(10, 21, 41, 80) };
 const stems = new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide });
 stems.onBeforeCompile = (s) => {
   Object.assign(s.uniforms, look, {
@@ -287,11 +301,12 @@ stems.onBeforeCompile = (s) => {
     flow,
     soilMark: { value: soilMark },
     scuffOrigin: { value: scuffOrigin },
+    swatheEdge,
   });
   s.vertexShader =
     currentGLSL +
     swellGLSL +
-    `uniform sampler2D soilMark;uniform vec2 scuffOrigin;
+    `uniform sampler2D soilMark;uniform vec2 scuffOrigin;uniform vec4 swatheEdge;
  uniform vec4 gustShape;uniform vec3 toPale,toDeep;attribute float zone;
  attribute float petal;varying float vPetal;
  ` +
@@ -308,7 +323,7 @@ stems.onBeforeCompile = (s) => {
  vPetal=petal;
  vec2 w=instanceMatrix[3].xz;
  float d=length((modelMatrix*instanceMatrix[3]).xyz-cameraPosition);
- float cover=smoothstep(10.,21.,d)*(1.-smoothstep(41.,80.,d));
+ float cover=smoothstep(swatheEdge.x,swatheEdge.y,d)*(1.-smoothstep(swatheEdge.z,swatheEdge.w,d));
  vec2 uv=(vec2(w.x,-w.y)-scuffOrigin)/64.+.5;
  if(d<35.&&max(abs(uv.x-.5),abs(uv.y-.5))<.5)cover*=1.-texture2D(soilMark,uv).r;
  transformed.y=position.y*cover-.19*(1.-cover);
@@ -647,7 +662,11 @@ function fringe(parent) {
     let n = 0;
     const a = Math.floor(x / spacing),
       d = Math.floor(r / spacing);
-    const range = budget < 0.75 ? 66 : 84, radius = Math.ceil(range / spacing);
+    // 下一次重排以前還會走幾公尺。內圈多留幾叢，外圈在邊緣以前就縮成零。
+    const o = swathe.field(budget),
+      range = o.far,
+      radius = Math.ceil(range / spacing);
+    swatheEdge.value.set(o.near, o.near + o.blend, range - o.step - o.fall, range - o.step);
     for (let u = a - radius; u <= a + radius; u++)
       for (let v = d - radius; v <= d + radius; v++) {
         const bits = hash(u, v, i + 64),
@@ -655,7 +674,7 @@ function fringe(parent) {
           pr = (v + ((bits >> 8) & 255) / 256) * spacing;
         const dist = (px - x) ** 2 + (pr - r) ** 2;
         if (
-          dist < 100 ||
+          dist < (o.near - o.step) ** 2 ||
           dist > range * range ||
           culled(view, px - x, pr - r, dist, 8.2)
         ) continue;
@@ -739,6 +758,7 @@ export function meadows(scene) {
     visible.clear();
     anchorX = x;
     anchorR = r;
+    setReach('field', budget);
     const a = Math.floor(x / (20 * pitch)),
       d = Math.floor(r / (20 * pitch)),
       limit = budget < 0.75 ? 23 : 30;
@@ -763,8 +783,7 @@ export function meadows(scene) {
                 : ds < (80 + 85 * coin) * budget
                   ? 1
                   : 0;
-          if (!l && ((n >>> 16) & 255) / 256 > budget * (0.15 + 0.79 * Math.max(0, 1 - ds / 445)))
-            continue;
+          if (ds > reachOf('field', ((n >>> 16) & 255) / 256, budget) ** 2) continue;
           const b = layers[l],
             j = b.n;
           if (j >= b.plot.count) continue;

@@ -99,7 +99,7 @@ export const worn = [
   [32 * Math.sin(0.012 * (1452 - gate)) + 14, 1452, 1.1, 3.8],
   [4, tower - 68, 2.5, 17],
 ];
-function thin(x, r, luck) {
+export function thin(x, r, luck) {
   for (const [a, b, near, far] of worn) {
     const d = Math.hypot(x - a, r - b);
     if (d < far && luck > ((d - near) / (far - near)) ** 0.8) return true;

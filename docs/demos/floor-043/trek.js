@@ -17,6 +17,8 @@ const { min, max, hypot, atan2, PI } = Math;
 const wrap = (a) => a - 2 * PI * Math.floor((a + PI) / (2 * PI)),
   ease = (rate, dt) => 1 - Math.exp(-rate * dt);
 
+// 走動時該播的動作。
+const GAITS = new Set(['Walk', 'Run', 'Sprint', 'Wade', 'Jump']);
 export function createScenery() {
   const ground = createGround({ footing: floorAt, solids: townSolids() });
   // 廣場的花圃、城外的岩塊和各境主景陸續搭好，到齊一批就補進來。
@@ -80,6 +82,8 @@ export async function createTrek({ scene, camera, sun, admit }) {
     palm = new T.Vector3(),
     thumb = new T.Vector3();
   let on = false,
+    // 走路時姿勢卡在別的動作上多久了。
+    jam = 0,
     shallow = 0,
     shown = false,
     yaw = 0,
@@ -565,6 +569,10 @@ export async function createTrek({ scene, camera, sun, admit }) {
         old = camera.position.clone(),
         afloat = mode === 'swim';
       if (moved || lively || fight) avatar.update(dt, { speed: afloat || mount ? 0 : gaitOf(speed), walkPhase: stride * 2.6, grounded: !lift && fall < 2, wade: mode === 'wade' || shallow > 0.12 });
+      // 保險：人在走、手上沒事，姿勢卻停在別的動作上，就放開它，不讓人用滑的。
+      const posed = avatar.getState();
+      jam = speed > 0.8 && !afloat && !mount && !lift && !(fight?.occupied ?? false) && !GAITS.has(posed.activeAction) ? jam + dt : 0;
+      if (jam > 1.2) (avatar.setForm(posed.form, { animate: false }), (jam = 0));
       swimmer.update(dt, { swimming: afloat, speed });
       swimmer.bear(dt, !!fight?.burden);
       plant();

@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { memoryAdapter, openSave } from '../../shared/aincrad-save/save.js';
 import { createQuestLog } from '../../shared/quest-log/quest-log.js';
 import { createInteractTargets } from '../../shared/interact/target.js';
-import { gate, point, step } from './layout.js';
+import { corner, gate, point, step } from './layout.js';
 import { createGround, lead, townSolids, zoneOf } from './walk.js';
 import { owesAct, recordAct } from './passage.js';
 import { payBill, shortOf, stocked, takeLoot, worthOf } from './purse.js';
@@ -317,12 +317,12 @@ const oilers = [...spots.keys()].filter((who) => Object.values(sceneOf(who, 'don
 assert.deepEqual(oilers, [goals.done.at]);
 const wardens = [...spots.keys()].filter((who) => Object.values(sceneOf(who, 'oiled')).some((n) => n.choices?.some((c) => c.do?.[0] === 'accept-grove')));
 assert.deepEqual(wardens, [goals.oiled.at]);
-// 隔著城牆時先指向木門，走到門口才指向花海。回程也一樣。
+// 隔著城牆時先指向紫花門（牆角新開的花門，以前只能從木門繞過去），走到門口才指向花海。回程也一樣。
 {
   const shears = goals['cut-shears'].place,
     marla = spots.get('marla'),
     gateway = lead(marla, shears);
-  assert(gateway !== shears && hypot(gateway.x - point(2 * step, gate)[0], gateway.z - point(2 * step, gate)[2]) < 6);
+  assert(gateway !== shears && hypot(gateway.x - point(1.5 * step, corner)[0], gateway.z - point(1.5 * step, corner)[2]) < 10);
   assert.equal(lead(gateway, shears), shears);
   assert(lead(shears, marla) !== marla);
 }

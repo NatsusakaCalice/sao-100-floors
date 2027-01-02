@@ -12,7 +12,9 @@ import {
   strikeWorld,
   durations,
 } from './field-events.js';
-import { windowOf, culled, fieldEye, layer, material, setMark, footing, understudy } from './bloom.js';
+import { windowOf, culled, fieldEye, layer, material, setMark, setReach, footing, understudy } from './bloom.js';
+import { createDrifts } from './drifts.js';
+import { bloomReach, reachOf } from './reach-plan.js';
 import { breeze } from './field-wind.js';
 import { climateBand } from './realm-air.js';
 import { bridgeAt, sparse } from './quarry-plan.js';
@@ -42,14 +44,18 @@ export function arrive(i, camera, pivot, spot = starts[i]) {
 }
 export function realmScenes(scene, landforms) {
   const root = group(scene),
-    fx = climateBand(root),
-    clusters = clusterStream(root);
+    // 風沙和落葉只在跨出城門以後才有。
+    air = group(root),
+    fx = climateBand(air),
+    clusters = clusterStream(root),
+    drifts = createDrifts(root);
   const batches = [layer(0, 9600), layer(1, 4800), layer(2, 920), layer(3, 296)];
   const mats = new Map(),
     visible = new Map(),
     tiles = new Map();
   const latest = worlds.map(() => null);
-  let cone;
+  let cone,
+    peeked = false;
   let index = -1,
     stamp = -1,
     ox,
@@ -92,7 +98,8 @@ export function realmScenes(scene, landforms) {
     const a = Math.floor(x / (spacing * 16)),
       d = Math.floor(r / (spacing * 16)),
       n = budget < 0.75 ? 4 : 6;
-    const far = budget < 0.75 ? 15 : 22;
+    const { far } = bloomReach.realm(budget);
+    setReach('realm', budget);
     for (let u = a - n; u <= a + n; u++)
       for (let v = d - n; v <= d + n; v++) {
         if ((u - a) ** 2 + (v - d) ** 2 > (n + 0.4) ** 2) continue;
@@ -111,7 +118,7 @@ export function realmScenes(scene, landforms) {
                   : 0;
           // 近景投影花株完整保留，只裁掉鏡頭外且不投影的中遠景。
           if (l < 2 && culled(cone, p.x - x, p.r - r, ds, 3.6)) continue;
-          if (!l && ((g >>> 16) & 255) / 256 > budget * (0.92 - (0.72 * ds) / (far * far))) continue;
+          if (ds > reachOf('realm', ((g >>> 16) & 255) / 256, budget) ** 2) continue;
           const b = batches[l];
           if (b.n >= b.plot.count) continue;
           const j = b.n++;
@@ -138,7 +145,9 @@ export function realmScenes(scene, landforms) {
     if (!mats.has(i)) mats.set(i, [material(shape, false, i), material(shape, true, i)]);
     return mats.get(i);
   }
-  function update(i, p, budget, camera) {
+  // peek：人還在城門裡，只先把花和石頭擺好。
+  function update(i, p, budget, camera, peek = false) {
+    air.visible = !peek;
     root.visible = i >= 0;
     if (i < 0) return;
     const [x, r] = local(i, p),
@@ -180,18 +189,20 @@ export function realmScenes(scene, landforms) {
     dirty.clear();
     index = i;
     stamp = revision;
-    quality = budget;
     Object.assign(
       stats,
       {
-        groups: clusters.draw(i, x, r, reset),
+        groups: clusters.draw(i, x, r, reset || turned, cone),
+        drifts: drifts.update(i, x, r, budget, cone, reset || turned || quality !== budget),
         destroyed: clusters.broken(i),
         id: worlds[i],
         tiles: tiles.size,
         budget,
       },
-      fx(i, x, p.y, r, budget, reset),
+      peek ? null : fx(i, x, p.y, r, budget, reset || peeked),
     );
+    quality = budget;
+    peeked = peek;
   }
   function hit(i, h, animate, landmarks = true) {
     if (
@@ -235,7 +246,7 @@ export function realmScenes(scene, landforms) {
   }
   return {
     update,
-    understudies: () => worlds.map((_, i) => understudy(profiles[i][6], wardrobe(i), i * step, i === 1)),
+    understudies: () => worlds.flatMap((_, i) => [understudy(profiles[i][6], wardrobe(i), i * step, i === 1), drifts.understudy(i, { x: 895 * Math.sin(i * step), z: -895 * Math.cos(i * step) })]),
     hit,
     piles: clusters.piles,
     stats,

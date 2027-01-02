@@ -143,7 +143,7 @@ export function createLife(host) {
   async function explore(at, zone) {
     if (marking || (at.y ?? 0) > 20) return;
     const { gates, camps: seen } = life().travel,
-      sign = zone === 'city' && stops.find((o) => o.i !== 4.5 && !gates.includes(o.id) && gap(o, at) < signNear),
+      sign = zone === 'city' && stops.find((o) => o.id !== 'cart-plaza' && o.bloom === undefined && !gates.includes(o.id) && gap(o, at) < signNear),
       camp = !sign && camps.find((o) => !seen.includes(o.id) && gap(o, at) < reached);
     if (!sign && !camp) return;
     marking = true;

@@ -413,7 +413,8 @@ export function studio(renderer, world, footY, crowd) {
   const measure = (scene, camera, id, source) => {
     uniforms.focusBloom.value = scene.userData.meadowEco ? 0 : scene.userData.flowerFocus || 0;
     uniforms.skyline.value = ['S01', 'S02', 'S04'].includes(id) ? 0 : 1;
-    uniforms.streetPass.value = id === 'shop' ? 1 : 0;
+    // 走在街上時不補。遠處的花和城門外的山坡剛好在地平線上，會被抹成一條一條。
+    uniforms.streetPass.value = id === 'shop' && !scene.userData.strolling ? 1 : 0;
     uniforms.haze.value = scene.fog?.density ?? 0;
     const viewY = camera.matrixWorld.elements[9];
     uniforms.horizonY.value =

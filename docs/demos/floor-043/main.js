@@ -43,7 +43,7 @@ import { signs } from './plaque.js';
 import { sample } from './town-mesh.js';
 import { front } from './front.js';
 import { umbra } from './umbra.js';
-import { whereabouts } from './whereabouts.js';
+import { beyond, whereabouts } from './whereabouts.js';
 import { LAYER } from './critters.js';
 import { T, pi, cos, sin } from './kit.js';
 import { step, point, center, tower } from './layout.js';
@@ -767,7 +767,7 @@ function render(waterOnly) {
   background.visible =
     !top &&
     ((!inField && zone < 0 && here !== 'T04') ||
-      Math.hypot(p.x, p.z) < 1100 ||
+      Math.hypot(p.x, p.z) < 1150 ||
       (p.y > 80 && here[0] !== 'T') ||
       p.x * sin(camera.rotation.y) + p.z * cos(camera.rotation.y) > 0);
   // 搭好就先送出它的著色器，顯示卡不必等其他東西搭完才開工。
@@ -779,8 +779,11 @@ function render(waterOnly) {
   }
   fauna = creatures?.(p, atlas, !!theatre?.herd) ?? null;
   fauna?.write(camera, renderer.getDrawingBufferSize(frameSize).multiplyScalar(closeView() ? finish.share : 1).round());
-  flowers(p, here, budget, evening, camera);
-  realms.update(zone, p, budget, camera);
+  const next = !inField && zone < 0 && !top && !atlas && /^A0/.test(here) ? beyond(p) : null,
+    ahead = next ? habitatIds.indexOf(next) : -1;
+  scene.userData.strolling = afoot();
+  flowers(p, next && ahead < 0 ? next : here, budget, evening, camera);
+  realms.update(ahead < 0 ? zone : ahead, p, budget, camera, ahead >= 0);
   if (address || shop >= 0 || /^[FEW]/.test(here)) spire.roof.visible = false;
   // 從廣場向外看，視錐止於市區霧層內，天空同步縮入遠裁面。
   const localPlaza = here === 'C01' && p.length() < 126 && p.y < 30;

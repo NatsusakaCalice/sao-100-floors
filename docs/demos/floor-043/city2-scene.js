@@ -1,7 +1,8 @@
 // 五梭城。樓房、屋頂和地面按街區合併成幾塊，門窗、花箱和擺設用實例。
 // 瓦片、石縫、灰泥和木格都在著色器裡算，不用貼圖，也不多畫一次。
+import { cut, spot as passSpot, wallEnd, wing } from './pass-plan.js';
 import { T } from './kit.js';
-import { H, gate, half, span, step } from './layout.js';
+import { H, corner, gate, half, span, step } from './layout.js';
 import { AWNING, ARCH, BRASS, JETTY, LINTEL, OFFSET, ROUTE_MARK, WALL, approach, fronts, gateHalf, halfWidth, hallBox, consignBox, isRouted, landmarks, plazaHalls, springs, world } from './city2-plan.js';
 import { arcades, index, town, volumes } from './town-plan.js';
 import { hollows, rooms, stoop, west } from './rooms-plan.js';
@@ -573,10 +574,27 @@ ${waresGLSL}
       return [u * cos(a) + (v - gate) * sin(a), y, -u * sin(a) + (v - gate) * cos(a)];
     };
     for (const s of [-1, 1]) {
-      prism(outer, far, s > 0 ? 36 : -span, s > 0 ? span : -36, -4.5, 4.5, 0, 14, stoneTone, { ao: true });
+      prism(outer, far, s > 0 ? 36 : -wallEnd, s > 0 ? wallEnd : -36, -4.5, 4.5, 0, 14, stoneTone, { ao: true });
       prism(outer, far, s * 30 - 8, s * 30 + 8, -5.5, 13.5, 0, 28, stoneTone, { ao: true });
       roof(outer, far, gable(4, 9.5, 28, 11, 0.6), s * 30 - 8.6, s * 30 + 8.6, false, roofTone(i, 1), stoneTone, 28);
       for (let j = 0; j < 6; j++) prism(outer, far, s * 25 - 1.5, s * 25 + 1.5, 29 + j * 3, 31 + j * 3, 0, 2, tone(0xa77a52));
+    }
+  }
+
+  // ---- 花門的門廊：牆角缺口兩側的矮牆，往下砌到隔壁境域的地面 ----
+  for (let i = 0; i < 5; i++) {
+    const a = -(i + 0.5) * step,
+      o = passSpot(i, 0),
+      at = (u, y, v) => [o.x + u * cos(a) + v * sin(a), y, o.z - u * sin(a) + v * cos(a)],
+      c = blend(0xd9cdb9, tints[i], 0.1);
+    for (const s of [-1, 1]) {
+      prism(outer, at, min(s * wing.x, s * (wing.x + 1)), max(s * wing.x, s * (wing.x + 1)), -wing.to, -wing.from, -6, wing.high, c, { ao: true });
+      prism(outer, at, min(s * (wing.x - 0.14), s * (wing.x + 1.14)), max(s * (wing.x - 0.14), s * (wing.x + 1.14)), -wing.to - 0.1, -wing.from, wing.high, wing.high + 0.18, tone(0xefe6d8));
+      // 牆的斷面收一根方墩。
+      const e = world(i + 0.5, corner - cut * sin(half), s * cut * cos(half)),
+        w = -(s < 0 ? i : i + 1) * step,
+        pier = (u, y, v) => [e.x + u * cos(w) + v * sin(w), y, e.z - u * sin(w) + v * cos(w)];
+      prism(outer, pier, -1.6, 1.6, -5.1, 5.1, 0, 15.2, c, { ao: true });
     }
   }
 

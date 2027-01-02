@@ -266,7 +266,7 @@ export const goals = {
   'ask-val': { at: 'val', text: ['問岸邊的瓦爾，盾上的傷是怎麼來的', 'Ask Val, on the shore, about the marks on the shield'] },
   'take-blueprint': { at: 'alden', text: ['到木門的製輪院，向阿爾登領工圖和油壺', 'Collect the blueprint and flask from Alden by the Wood Gate'] },
   done: { at: 'marla', quest: OIL, text: ['到火街的鍛造鋪找瑪拉，問油壺怎麼灌', 'Ask Marla on Forge Street about filling the flask'] },
-  'cut-shears': { place: camp.find((q) => q.kind === 'shears'), quest: OIL, text: ['出木門往左到淺紫花海，擊敗紅綢剪娘', 'Leave by the Wood Gate, turn left and defeat the Crimson Shears in the lilac meadow'] },
+  'cut-shears': { place: camp.find((q) => q.kind === 'shears'), quest: OIL, text: ['從牆角的紫花門到淺紫花海，擊敗紅綢剪娘', 'Leave by the Violet Flower Gate in the wall corner and defeat the Crimson Shears in the lilac meadow'] },
   'fill-flask': { at: 'marla', quest: OIL, turnIn: true, text: ['回火街找瑪拉，付三百柯爾灌油', 'Return to Marla and pay 300 Col to fill the flask'] },
   oiled: { at: 'alden', quest: GROVE, text: ['到製輪院找阿爾登，問軸木林的路', 'Ask Alden at the Wheelwright Yard about the Axle Woods'] },
   'mend-puppet': { place: camp.find((q) => q.kind === 'puppet'), quest: GROVE, text: ['收著劍走近花海裡的木傀，按 F 上油', 'Sword sheathed, walk up to a puppet in the lilac meadow and press F'] },
@@ -286,7 +286,7 @@ export const goals = {
   'read-lid': { place: valve, quest: FIRE, text: ['查看銅閥內蓋的刻字', 'Read the marks inside the valve lid'] },
   'report-fire': { at: 'corin', quest: FIRE, turnIn: true, text: ['回望塔街口，向柯林回報', 'Report to Corin at the head of Tower Avenue'] },
   windblown: { at: 'corin', quest: EARTH, text: ['到望塔街口找柯林，聽階硯臺的斥候回報', 'Hear the scouts’ report on Stair-Ink Terrace from Corin'] },
-  'win-joints': { place: patrol[0], quest: EARTH, text: ['出土門往左到暖橙花海，取得黃銅球關節', 'Leave by the Earth Gate, turn left and gather brass ball joints in the orange meadow'] },
+  'win-joints': { place: patrol[0], quest: EARTH, text: ['從牆角的橙花門到暖橙花海，取得黃銅球關節', 'Leave by the Amber Flower Gate in the wall corner and gather brass ball joints in the orange meadow'] },
   'fit-treads': { at: 'alden', quest: EARTH, turnIn: true, text: ['回製輪院，付兩千兩百柯爾請阿爾登組裝踏沙靴', 'Pay Alden 2,200 Col to build the tread boots'] },
   'pin-bridge-1': { place: pins[0], quest: EARTH, text: ['出土門進採石場，把石料搬進吊籃，放平第一座吊橋', 'Enter the quarry beyond the Earth Gate. Load the basket with stone and level the first bridge'] },
   'pin-bridge-2': { place: pins[1], quest: EARTH, text: ['配好石料，放平第二座吊橋', 'Balance the stone and level the second bridge'] },
@@ -296,14 +296,14 @@ export const goals = {
   'read-marks': { place: marks, quest: EARTH, text: ['查看塔爾貢留下的青銅楔編號', 'Read the numbers on the wedges Targon left behind'] },
   'report-earth': { at: 'corin', quest: EARTH, turnIn: true, text: ['回望塔街口，向柯林回報', 'Report to Corin at the head of Tower Avenue'] },
   rekindled: { at: 'rowan', quest: METAL, text: ['到金街口找洛安，問鳴鉚嶺的礦軌', 'Ask Rowan, by the Metal Gate, about the ridge railway'] },
-  'win-ambers': { place: swarm[0], quest: METAL, text: ['出金門往左到淺粉花海，取得琥珀減震淬液', 'Leave by the Metal Gate, turn left and gather amber quench in the pink meadow'] },
+  'win-ambers': { place: swarm[0], quest: METAL, text: ['從牆角的粉花門到淺粉花海，取得琥珀減震淬液', 'Leave by the Rose Flower Gate in the wall corner and gather amber quench in the pink meadow'] },
   'forge-bracers': { at: 'marla', quest: METAL, turnIn: true, text: ['到火街，付兩千四百柯爾請瑪拉打造護腕', 'Pay Marla 2,400 Col to forge the bracers'] },
   'ram-gate': { place: boarding, quest: METAL, text: ['出金門到礦軌碼頭，和洛安推空車撞開巨閘', 'Meet Rowan at the dock beyond the Metal Gate and ram the great gate'] },
   'slay-gengjun': { place: terrace, quest: METAL, text: ['在台地上擊敗鎏金重鎧龍・庚鈞', 'Defeat Geng Jun on the terrace'] },
   'read-plate': { place: plate, quest: METAL, text: ['查看落在台地上的爐蓋銘牌', 'Read the furnace lid on the terrace'] },
   'report-metal': { at: 'corin', quest: METAL, turnIn: true, text: ['回望塔街口，向柯林回報', 'Report to Corin at the head of Tower Avenue'] },
   ringing: { at: 'val', quest: WATER, text: ['到水門找瓦爾，問鏡堤怎麼過', 'Ask Val at the Water Gate how to cross Mirror Levee'] },
-  'win-powder': { place: brood[0], quest: WATER, text: ['出金門往右到淺藍花海，取得冷晶粉', 'Leave by the Metal Gate, turn right and gather cold-salt powder in the pale blue meadow'] },
+  'win-powder': { place: brood[0], quest: WATER, text: ['從牆角的藍花門到淺藍花海，取得冷晶粉', 'Leave by the Blue Flower Gate in the wall corner and gather cold-salt powder in the pale blue meadow'] },
   'forge-boots': { at: 'alden', quest: WATER, turnIn: true, text: ['到製輪院，付三千五百柯爾請阿爾登打造踏潮靴', 'Pay Alden 3,500 Col to forge the tide boots'] },
   'light-buoy-1': { place: buoys[0], quest: WATER, text: ['出水門踏冰渡海，點亮第一座航標', 'Cross the sea on ice from the Water Gate and light the first buoy'] },
   'light-buoy-2': { place: buoys[1], quest: WATER, text: ['點亮第二座航標', 'Light the second buoy'] },
@@ -445,7 +445,7 @@ const scouted = {
   go: {
     lines: [
       ['那邊的流沙會吃腳，走不快也滾不開。阿爾登有張踏沙靴的圖，底板就用火境那片窯燒軸瓦。', 'The quicksand there swallows your feet. You can’t run and you can’t roll. Alden has a drawing for a pair of tread boots, soled with that kiln-fired bearing from the Fire realm.'],
-      ['還差四顆黃銅球關節。出土門往左，暖橙色的花海，白瓷獵犬的腿上就是。', 'You still need four brass ball joints. Leave by the Earth Gate and turn left. The porcelain hounds in the orange meadow have them in their legs.'],
+      ['還差四顆黃銅球關節。牆角的橙花門外是暖橙色的花海，白瓷獵犬的腿上就是。', 'You still need four brass ball joints. Go out by the Amber Flower Gate in the wall corner. The porcelain hounds in the orange meadow have them in their legs.'],
       ['不必都用砍的。金街的銀器店賣白瓷補釉膏，兩百五十柯爾。收著劍替牠補好裂縫，換下來的關節牠會留給你。', 'You don’t have to cut them all down. The silver shop on Rivet Street sells porcelain glaze for 250 Col. Sheathe your sword, fill the cracks, and a hound leaves you the joint it no longer needs.'],
     ],
   },
@@ -487,7 +487,7 @@ const scenes = {
       go: {
         lines: [
           ['爽快！塔爾貢身上那捲配重岩棉還在吧？別拿去墊桌腳，讓瑪拉替你打副抗震護腕。沒有的話，我車底墊著一捲，拿去。', 'That’s the spirit! You still have the rock wool from Targon? Don’t waste it. Marla can make you a pair of damped bracers. If you don’t, take the roll lining my cart.'],
-          ['她還要三份琥珀淬液，淺粉花海的藥罐蟲和大蜂蠍身上都有。出金門往左手邊那片粉的就是。', 'She’ll want three measures of amber quench as well. The vialbugs and the big hornet in the pink meadow carry it. That’s the pink field to your left outside the Metal Gate.'],
+          ['她還要三份琥珀淬液，淺粉花海的藥罐蟲和大蜂蠍身上都有。牆角粉花門外那片粉的就是。', 'She’ll want three measures of amber quench as well. The vialbugs and the big hornet in the pink meadow carry it. That’s the pink field outside the Rose Flower Gate in the wall corner.'],
           ['我先去碼頭裝配重。護腕打好了，出金門直走，看得到軌道就看得到我。', 'I’ll go ahead and load the ballast. When the bracers are done, walk straight out of the Metal Gate. Where there’s track, there’s me.'],
         ],
       },
@@ -841,7 +841,7 @@ const scenes = {
       go: {
         lines: [
           ['硝石鹽要階硯臺挖的才行，塔爾貢身上那袋就是。沒有的話，旅團出發前存過一包，給你。冰釘兩枚，也是船上剩的。', 'It takes nitrate salt from the Earth realm. The bag Targon carried will do. If you don’t have it, the brigade put one aside, so take that. Two ice spikes as well, left over from the boat.'],
-          ['還差冷晶粉六份。出金門往右，那片淺藍的花海裡，囚羽雛怪的籠子裡就是。', 'You still need six measures of cold-salt powder. Leave by the Metal Gate and turn right. The caged chicks in the pale blue meadow carry it.'],
+          ['還差冷晶粉六份。牆角藍花門外那片淺藍的花海裡，囚羽雛怪的籠子裡就是。', 'You still need six measures of cold-salt powder. Go out by the Blue Flower Gate in the wall corner. The caged chicks in the pale blue meadow carry it.'],
           ['籠子一破，裡頭那顆會炸，別貼著。漁具鋪有賣冷銀小鈴，收著劍搖給牠聽，牠就靜了，粉也純。', 'When the cage breaks, the core inside bursts, so keep back. The tackle shop sells a cold-silver bell. Ring it with your sword sheathed and the chick settles, and the powder is purer.'],
         ],
       },
@@ -1156,7 +1156,7 @@ const scenes = {
     },
     'cut-shears': {
       start: {
-        lines: [['剪片兩片，桐油一份。淺紫花海在城牆東角外頭。出木門往左，沿著城牆走就到。', 'Two blades and one tung oil. The lilac meadow is outside the eastern corner. Leave by the Wood Gate, turn left and follow the wall.']],
+        lines: [['剪片兩片，桐油一份。淺紫花海在城牆東角外頭。牆角那座紫花門出去就到，廣場有採花的車過去。', 'Two blades and one tung oil. The lilac meadow is outside the eastern corner. Go out by the Violet Flower Gate in the wall corner. The picking carts run there from the plaza.']],
         choices: [{ text: ['剪娘怎麼打？', 'How do I fight it?'], to: 'fight' }, bye],
       },
       fight: { lines: [['看準刀落下來那一瞬舉劍，整個架式都會被你盪開。', 'Raise your sword the instant the blow lands and you’ll knock its whole stance open.'], ['挨急了會丟下替身抽身後退，地上紅圈一亮就走遠點。', 'Pressed hard, it slips away and leaves a decoy. When the red circle lights up, get clear.']] },

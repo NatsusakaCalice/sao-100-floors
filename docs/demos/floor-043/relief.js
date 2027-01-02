@@ -43,15 +43,22 @@ export function height(i, field, x, r) {
       1,
       Math.max(0, edge) / (30 + 9 * sin(0.031 * r + 0.037 * x) + 4 * cos(0.064 * r)),
     );
+    // 花門外是一條緩坡，兩旁才陡。近中線的地方照走道升高，越往兩邊越像原本的山坡。
+    const valley = 1 - smooth(Math.abs(x), 10, 34),
+      rise = smooth(r - corner, 10, 104);
     const hill =
       (14 +
         roll * 0.63 +
         6.4 * cos(0.035 * (r - 1137) + x * 0.006) +
         1.8 * sin(x * 0.024) +
         0.62 * sin(x * 0.06 + 0.12 * r)) *
-      (i === 0 || i === 1 || i === 3
-        ? smooth(edge, 0, 26 + 2 * sin(x * 0.14 + r * 0.2))
-        : lip * lip * (3 - 2 * lip));
+      lerp(
+        i === 0 || i === 1 || i === 3
+          ? smooth(edge, 0, 26 + 2 * sin(x * 0.14 + r * 0.2))
+          : lip * lip * (3 - 2 * lip),
+        Math.min(1, edge > 0 ? rise : 0),
+        valley,
+      );
     return i === 2
       ? mask *
           (1.6 +
@@ -63,7 +70,10 @@ export function height(i, field, x, r) {
             : 1);
   }
   const edge = Math.min(r - gate, ((R - r) * span) / (R - gate) - Math.abs(x));
-  const mask = Math.max(0, Math.min(1, edge / 100));
+  // 五個牆角外是花門的門廊。隔壁境域的地面在那裡壓平、低一點，不從石板底下冒出來。
+  const nook = hypot(span - Math.abs(x), r - gate),
+    dip = 0.4 * (1 - smooth(nook, 22, 34));
+  const mask = Math.max(0, Math.min(1, edge / 100)) * smooth(nook, 26, 92);
   const n = fb(x, r);
   const run = x + 44 * sin(r * 0.009) + 11 * sin(r * 0.029);
   const crest = Math.abs(sin(0.022 * run + 0.39 * sin(r * 0.037) + 0.12 * sin(0.137 * x + 0.19 * r)));
@@ -78,7 +88,7 @@ export function height(i, field, x, r) {
         74,
     ),
   );
-  const terrain = (base) => lerp(basins[i], base, basin * basin * (3 - 2 * basin));
+  const terrain = (base) => lerp(basins[i], base, basin * basin * (3 - 2 * basin)) - dip;
   if (i === 0)
     return terrain(
       mask *

@@ -229,7 +229,7 @@ function halt(scene, o, y) {
   const root = group(scene, 0, 0, 0, 0),
     pole = group(root, o.yaw, o.x, y, o.z),
     b = new Batch(),
-    hue = o.id === 'cart-plaza' ? brass : [0xe0b04a, 0x6fb4d6, 0x7aa860, 0xd9603a, 0xb58a5a][o.i];
+    hue = o.id === 'cart-plaza' ? brass : (o.bloom === undefined ? [0xe0b04a, 0x6fb4d6, 0x7aa860, 0xd9603a, 0xb58a5a][o.i] : [0x81acf9, 0xb89adf, 0xfff3d0, 0xffa25b, 0xeb95aa][o.bloom]);
   b.b(wood, DARK, 0, 1.15, 0, 0.1, 2.3, 0.1);
   b.b(matte, 0xa39782, 0, 0.06, 0, 0.34, 0.12, 0.34);
   b.b(wood, 0xc79c62, 0, 1.72, 0.07, 0.72, 0.5, 0.04);
@@ -272,7 +272,7 @@ export const lifeList = (scene, ground, daily) => {
     ...reliefs.filter((o) => !o.high).map((o) => ({ id: o.id, at: o, near, on: () => true, make: () => plaque(scene, o, 0) })),
     // 屋頂從遠處就看得到，搭得比街上的東西早。
     ...routes.map((r) => ({ id: r.id, at: r, near: 190, on: () => true, make: () => roofway(scene, r), flag: () => daily.life.pets.roofs.join() })),
-    ...stops.map((o) => ({ id: o.id, at: o, near, on: () => true, make: () => halt(scene, o, y(o)), flag: () => o.id === 'cart-plaza' || daily.life.travel.gates.includes(o.id) })),
+    ...stops.map((o) => ({ id: o.id, at: o, near, on: () => true, make: () => halt(scene, o, y(o)), flag: () => o.id === 'cart-plaza' || o.bloom !== undefined || daily.life.travel.gates.includes(o.id) })),
     { id: box.id, at: box, near, on: () => true, make: () => dropBox(scene, box, y(box)) },
   ];
 };

@@ -12,6 +12,7 @@ import { tiles, under } from './roof-plan.js';
 import { hullCross, hullGap } from './footprint.js';
 import { lavaGap } from './lava-plan.js';
 import { citySolids } from './city2-plan.js';
+import { apron, nearest, passSolids, paved, porch, wallEnd } from './pass-plan.js';
 import { LEVEL, deckAt, inSea, keep, solids as tideSolids } from './tide-plan.js';
 
 const { sin, cos, abs, min, max, hypot, floor, round, sign, PI } = Math;
@@ -29,13 +30,17 @@ export function zoneOf(p) {
   const turn = (Math.atan2(p.x, -p.z) / step + 5) % 5,
     i = round(turn) % 5;
   if (outward(p, i) < gate) return 'city';
+  // 花門外面那一小塊算花海的。
+  const out = porch(p);
+  if (out >= 0) return fields[out];
   if (inSea(p)) return worlds[1];
   if (region(i, across(p, i), outward(p, i))) return worlds[i];
   return fields[floor(turn) % 5];
 }
 
-// 往花海和四境走四座旱門，往鏡堤只有水門。人和目標隔著城牆時，先走到總路程最短的那座城門。
+// 往四境走四座旱門，往花海走牆角的五座花門，往鏡堤只有水門。人和目標隔著城牆時，先走到總路程最短的那座城門。
 const [water, ...exits] = [1, 0, 2, 3, 4].map((i) => point(i * step, gate + 4)).map(([x, , z]) => ({ x, z }));
+exits.push(...[0, 1, 2, 3, 4].map((i) => point((i + 0.5) * step, apron.to - 20)).map(([x, , z]) => ({ x, z })));
 export function lead(at, goal) {
   const within = (p) => zoneOf(p) === 'city',
     far = (a, b) => hypot(a.x - b.x, a.z - b.z);
@@ -144,11 +149,12 @@ export function townSolids() {
       if (q.bed === 1) for (const s of [-1, 1]) list.push(inset([q.angle, q.east, q.south], s * 2.82, 0, 0.4, 1.8, 0.7));
     }
   }
+  list.push(...passSolids());
   for (let i = 0; i < 5; i++) {
     const g = [-i * step, 0, 0];
     for (const s of [-1, 1]) {
       // 城牆與城門兩側的塔樓。塔樓之間四十四公尺寬是通道。
-      list.push(inset(g, (s * (span + 36)) / 2, -gate, (span - 36) / 2 + 3, 6, 18), inset(g, s * 30, 4 - gate, 8.5, 10, 40));
+      list.push(inset(g, (s * (wallEnd + 36)) / 2, -gate, (wallEnd - 36) / 2, 5, 18), inset(g, s * 30, 4 - gate, 8.5, 10, 40));
       for (let j = 0; j < 6; j++) list.push(inset(g, s * 25, 30 + j * 3 - gate, 1.6, 1.1, 2));
     }
     if (i === 1 || i === 2)
@@ -199,7 +205,13 @@ export function createGround({ footing, solids = [] }) {
     if (!zone) return null;
     // 兩區的交界高度為零，剛好落在線上時查不到。
     if (zone === worlds[1]) return deckAt(p);
-    return zone === 'city' ? pavementAt(p.x, p.z) : (footing(zone, p) ?? 0);
+    if (zone === 'city') return pavementAt(p.x, p.z);
+    const y = footing(zone, p) ?? 0;
+    if (zone[0] === 'F' && y < 0.05) {
+      const [, x, r] = nearest(p);
+      if (paved(x, r)) return 0.05;
+    }
+    return y;
   }
   // 物體底部離腳下的地面夠高就從底下走過去。
   const overhead = (o, x, z) => o.base > 1.9 || o.gone?.() || (o.keep && x !== undefined && lane({ x, z }));
