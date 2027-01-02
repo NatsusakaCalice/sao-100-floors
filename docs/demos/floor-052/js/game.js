@@ -1,3 +1,4 @@
+import {combatFrame} from './combat-frame.js';
 import {arrival,arrivalDuration} from './view.js';
 import {seas as SEAS} from './routes.js';
 import {Expanse,outside,edgeOf} from './expanse.js';
@@ -365,6 +366,7 @@ export class Game {
     const close=B&&L===B&&c.auto<=0?1-smooth(9,18,dist(P.p,B.p)):0;
     c.nearBoss=this.camSnap?close:damp(c.nearBoss||0,close,close>c.nearBoss?6:3,dt);
     const near=c.nearBoss;
+    const touchBoss=!!(B&&L===B&&I.cur==='touch'&&c.auto<=0&&this.mode==='play');
     let want = near*(por?3.7:3.2)+c.wide*(por?1.45:1.1)+(por ? 5.9 : 4.5) + (B ? 2.4 : 0) + (P.sprint ? .5 : 0) + (P.sack ? .5 : 0); const fh = por ? 1.55 : 1.42; let fx = P.p.x, fy = Math.max(P.p.y, P.y - .6) + fh + c.wide*.46 + near*1.38, fz = P.p.z; if (this.talker) { const t = this.talker.root.position; fx = (fx + t.x) / 2; fz = (fz + t.z) / 2; want = por ? 4.4 : 3.4; c.yaw = dampA(c.yaw, yawTo(P.p, t) + .75, 3, dt); c.pitch = damp(c.pitch, .08, 3, dt); } c.d = damp(c.d, want, 5, dt); if (!c.f || this.camSnap) { c.f = V(fx, fy, fz); this.camSnap = false; c.d = want; c.dd = null; } const k = 1 - Math.exp(-15 * dt); c.f.x += (fx - c.f.x) * k; c.f.z += (fz - c.f.z) * k; c.f.y += (fy - c.f.y) * (1 - Math.exp(-9 * dt)); const cp = Math.cos(c.pitch), dx = -Math.sin(c.yaw) * cp, dy = Math.sin(c.pitch), dz = -Math.cos(c.yaw) * cp; const sh = L || por ? 0 : .32, rx = -Math.cos(c.yaw) * sh, rz = Math.sin(c.yaw) * sh; const ox = c.f.x + rx, oy = c.f.y, oz = c.f.z + rz;
     const E = this.env, FY = (x, z) => this.place === 'under' ? (Math.abs(x) < 9.6 && Math.abs(z) < 27.4 ? 0 : -99) : this.place === 'gallery' ? this.halls.gallery.base(z) : E.floorY(x, z);
     // 找出第一個阻擋位置，再把區間縮到一公分內。牆壁靠近時立刻縮鏡，離開才緩放。
@@ -399,7 +401,7 @@ export class Game {
       tz += C.position.z - z;
     }
     if (B && L) ty += .5 + (B.size-1)*.82 + near*.84;
-    C.lookAt(ox - dx * 3, ty - dy * 3, tz - dz * 3); const am = this.ally.h.root; if (this.ally.on || am.visible) this.ally.h.model.visible = C.position.distanceTo(A0.copy(am.position).setY(am.position.y + 1.2)) > 1.25; P.h.model.visible = c.dd > (P.h.model.visible ? .98 : 1.10); const fov = (por ? 66 : 56) + near*(por?9:8) + (P.sprint ? 4 : 0) + (P.mv === 's2' && P.state === 'act' ? 6 : 0); C.fov = this.fovB = damp(this.fovB ?? C.fov, fov, 6, dt); C.updateProjectionMatrix();
+    C.lookAt(ox - dx * 3, ty - dy * 3, tz - dz * 3); const am = this.ally.h.root; if (this.ally.on || am.visible) this.ally.h.model.visible = C.position.distanceTo(A0.copy(am.position).setY(am.position.y + 1.2)) > 1.25; P.h.model.visible = c.dd > (P.h.model.visible ? .98 : 1.10); const fov = (por ? 66 : 56) + near*(por?9:8) + (P.sprint ? 4 : 0) + (P.mv === 's2' && P.state === 'act' ? 6 : 0); const framed=touchBoss?combatFrame(C,P,B,fov,c.fitFov??fov,dt):fov;c.fitFov=framed; C.fov = this.fovB = touchBoss?framed:damp(this.fovB ?? C.fov, framed, 6, dt); C.updateProjectionMatrix();
   }
   // 起始畫面：站在南門屋頂的高度，正對秤亭和遠方的司秤塔。鏡頭慢慢推近又退開
   titleCam(dt) { this.W.tod = .36; const t = (this.tt = (this.tt || 0) + dt), C = this.camera, por = C.aspect < 1, a = Math.sin(t * .07), b = .5 - .5 * Math.cos(t * .05); C.fov = por ? 60 : 39; C.updateProjectionMatrix(); C.position.set(a * 3.4, (por ? 24 : 23) + Math.sin(t * .09) * .7, (por ? 206 : 208.5) - b * 6); C.lookAt(a * -1.2, por ? 9 : 26, 0); const P = this.p; if (P.p.z !== 145.2) P.place(0, 145.2, Math.PI); }

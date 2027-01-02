@@ -1,5 +1,7 @@
 // 中英對照。左邊是遊戲裡的原文，右邊是英文，{0} {1} 是會變的部分。原文改了這裡也要改，tools/lang-scan.mjs 會列出漏掉的
 export default {
+ "八驛臉型依原模型眼睛位置重雕，改善鼻梁、下巴與法線；手機鎖定鐵頷依頭冠與玩家位置即時適配鏡頭，搖桿及背景切換控制更穩定。公版桐人不變。":"Station faces are sculpted around their original eye anchors, refining nose bridges, chins and normals. Mobile lock-on fits Ironjaw and the player, with more stable joystick and background input handling. Public Kirito is unchanged.",
+ "八驛居民個別顴骨、下顎與鼻尖微雕，近身保留臉部模型細節。手機戰鬥提前調整渲染負載，強化觸控指標取消與攻擊緩衝。公版桐人不變。":"Distinct cheekbones, jaws and nose profiles for station NPCs, with close-up detail. Mobile combat prioritizes responsive rendering and touch cancellation. Public Kirito remains unchanged.",
  "八驛居民按日夜分工，工作披巾隨風擺動，葉脈在逆光下透亮。近身鎖定鐵頷時鏡頭逐步拉遠。":"Day and night shifts vary at each stop. Work capes flutter in the wind and leaves glow in backlight. The camera pulls back near Ironjaw when locked on.",
  "八驛巡園改走不同的回程，撒穀落盤後雀鳥低頭啄食。實戰鐵頷放大 50%，進場平順接回戰鬥鏡頭。":"Residents take different paths back at each stop. Sparrows peck at grain on the tray. Ironjaw is 50% larger in combat. The entrance blends into the combat view.",
  "八驛換上工藝招牌與提籃，居民會餵鳥和緩步讓路。鐵頷登場改為三段運鏡。":"Each stop has its own shop sign and basket. Residents feed sparrows and slow down to give way. Ironjaw makes a three-shot entrance.",
