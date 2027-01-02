@@ -8,14 +8,14 @@ const FOLD = [-1960, 360]; // the sheepfold, [x, z]
 // Patches of grass: [x, z], how far they spread, and the minute they move on.
 const PATCHES = [
   { at: [300, -205], spread: 30, until: 39 }, { at: [235, -60], spread: 30, until: 47 }, { at: [120, -4], spread: 29, until: 53.5 },
-  { at: [18, 31], spread: 17, until: 66 }, // up on the hilltop, where you can see them from the seat
+  { at: [18, 31], by: [66, 16], spread: 17, until: 66 }, // up on the hilltop, where you can see them from the seat; `by`: past the end of the longest root, which lies across the straight way
   { at: [300, 215], spread: 27, until: 72 },
 ];
 export const LEAVES_FOLD = 1, SHEEP = 40, GOATS = 6;
 
 function join() { // one long line for the whole day, measured in metres
   const nearest = p => flockTrail.reduce((best, q, i) => hypot(q[0] - p[0], q[1] - p[1]) < hypot(flockTrail[best][0] - p[0], flockTrail[best][1] - p[1]) ? i : best, 0);
-  const first = nearest(PATCHES[0].at), last = nearest([PATCHES.at(-1).at[0] - 20, PATCHES.at(-1).at[1] + 60]), knots = [flockTrail[first - 8], ...PATCHES.map(p => p.at), flockTrail[last + 8]];
+  const first = nearest(PATCHES[0].at), last = nearest([PATCHES.at(-1).at[0] - 20, PATCHES.at(-1).at[1] + 60]), knots = [flockTrail[first - 8], ...PATCHES.flatMap(p => p.by ? [p.by, p.at] : [p.at]), flockTrail[last + 8]];
   const middle = []; // a smooth line through the patches
   for (let i = 0; i < knots.length - 1; i++) {
     const at = k => knots[clamp(k, 0, knots.length - 1)], [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)], n = Math.ceil(hypot(c[0] - b[0], c[1] - b[1]) / 5);

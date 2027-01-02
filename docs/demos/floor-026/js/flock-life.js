@@ -1,10 +1,11 @@
 // What an animal does from one minute to the next: graze, take a few steps, look up, lie down for
-// a while, or walk somewhere. They are used to people. Nobody runs away, but they do make room.
+// a while, or walk somewhere. They are used to people. Nobody runs away, but they do make room, and if you stand
+// in their way they walk round you.
 import { clamp, hash } from './land.js';
 
-const { sin, cos, atan2, hypot, exp, min, max } = Math;
+const { sin, cos, atan2, hypot, exp, min, max, abs } = Math;
 export const turnTo = a => atan2(sin(a), cos(a));
-const ROOM = .42; // metres kept clear around each one
+const ROOM = .42, YOURS = .30; // metres kept clear around each one, and around you
 
 /** solid: round things nobody can walk through, { x, z, r }. `own`: the one it doesn't stop. */
 export function createLife({ beasts, solid }) {
@@ -16,16 +17,25 @@ export function createLife({ beasts, solid }) {
     if ((b.looks = (b.looks ?? 0) - dt) > 0) return b.around; b.looks = .5 + .2 * chance();
     return b.around = still.filter(s => hypot(s.x - b.x, s.z - b.z) < s.r + 5 && !(s.bough && b.climbs !== undefined) && s.own !== b).concat(beasts.filter(o => o !== b && hypot(o.x - b.x, o.z - b.z) < 5));
   };
-  /** Turn and walk toward a goal { x, z, speed }, or come to a stop. Returns metres left. */
-  function stir(b, dt, goal) {
+  /** You stand between it and its goal: a point beside you to walk to first, on the side its way already leans to if there is room. */
+  function past(b, goal, you) {
+    const dx = you.x - b.x, dz = you.z - b.z, d = hypot(dx, dz), gx = goal.x - b.x, gz = goal.z - b.z, l = hypot(gx, gz), room = b.r + YOURS + .1; if (l < .01 || d > min(2 + goal.speed * 1.2, l + room)) return goal;
+    const ux = gx / l, uz = gz / l, along = dx * ux + dz * uz, off = dx * uz - dz * ux; if (along < 0 || abs(off) > room) return goal; // off: how far to one side of its line you are
+    const beside = k => ({ x: you.x + uz * k * room * 1.1 + ux * .5, z: you.z - ux * k * room * 1.1 + uz * .5 }), k = abs(off) > .02 ? -Math.sign(off) : b.seed < .5 ? 1 : -1, here = beside(k), there = beside(-k);
+    return open(here.x, here.z, .4) || !open(there.x, there.z, .4) ? here : there;
+  }
+  /** Turn and walk toward a goal { x, z, speed }, or come to a stop. Returns metres left. you: somebody to walk round, if they are in the way. */
+  function stir(b, dt, goal, you = null) {
     let pace = 0, left = 0;
+    if (goal && you && !goal.moves && hypot(you.x - goal.x, you.z - goal.z) < b.r + YOURS + .1 && hypot(you.x - b.x, you.z - b.z) < b.r + YOURS + .5) goal = null; // you are standing on the very spot: near enough
     if (goal && b.lying < .02) {
-      const dx = goal.x - b.x, dz = goal.z - b.z, off = turnTo(atan2(dx, dz) - b.facing); left = hypot(dx, dz);
+      const to = you ? past(b, goal, you) : goal, off = turnTo(atan2(to.x - b.x, to.z - b.z) - b.facing); left = hypot(goal.x - b.x, goal.z - b.z);
       b.facing += clamp(off, -1, 1) * min(1, dt * (1.6 + goal.speed)); pace = goal.speed * max(.2, cos(off)) * clamp(left / .5, .3, 1);
     } else if (goal) left = hypot(goal.x - b.x, goal.z - b.z);
     b.pace += (pace - b.pace) * (1 - exp(-dt * (pace > b.pace ? (goal?.speed > 3 ? 4.5 : 1.8) : 4))); if (b.pace < .015 && !pace) b.pace = 0;
     b.x += sin(b.facing) * b.pace * dt; b.z += cos(b.facing) * b.pace * dt;
     for (const s of near(b, dt)) { const dx = b.x - s.x, dz = b.z - s.z, d = hypot(dx, dz), gap = s.r + ROOM - (s.kind ? .1 : 0); if (d < gap && d > .001) { const k = min(1, dt * (s.kind ? 2 : 5)) * (gap - d) / d * (b.lying > .3 ? .1 : 1); b.x += dx * k; b.z += dz * k; b.bumped = .5; } }
+    if (you && b.lying < .3) { const dx = b.x - you.x, dz = b.z - you.z, d = hypot(dx, dz), gap = b.r + YOURS; if (d < gap && d > .001) { const k = min(1, dt * 6) * (gap - d) / d; b.x += dx * k; b.z += dz * k; } }
     b.bumped = max(0, (b.bumped ?? 0) - dt);
     return left;
   }
@@ -62,17 +72,17 @@ export function createLife({ beasts, solid }) {
     if (near < 3.6 && !b.bored && b.lying < .05 && b.act !== 'walk') { begin(b, 'look', between(2.5, 4.5)); b.sees = true; b.bored = between(14, 26); }
     if (b.act !== 'look' && !(b.act === 'lie' && near < 4)) b.sees = false; else if (b.act === 'lie') b.sees = true;
     b.watching = b.sees && near < 7 && !asleep ? player : null;
-    if (stir(b, dt, b.goal) < .25 && b.goal) b.left = 0;
+    if (stir(b, dt, b.goal, player) < .25 && b.goal) b.left = 0;
     if (b.bumped && b.act === 'walk') b.left = min(b.left, .4);
   }
-  /** On the way somewhere with the others. */
-  function travel(b, dt, goal, player) {
-    if (player && givesWay(b, player, dt)) return 1;
+  /** On the way somewhere with the others. yields: steps aside for somebody who walks up to it. */
+  function travel(b, dt, goal, player, yields = true) {
+    if (player && yields && givesWay(b, player, dt)) return 1;
     if (b.act !== 'travel') { begin(b, 'travel', 0); b.snack = 5 + 30 * chance(); }
     b.watching = null;
     // Now and then one stops for a mouthful, then hurries to catch up.
-    if ((b.snack -= dt) < 0 && b.kind === 'sheep') { b.wants = 'graze'; stir(b, dt, null); if (b.snack < -3.5) { b.snack = 25 + 50 * chance(); b.wants = 'stand'; } return 1; }
-    b.wants = 'stand'; return stir(b, dt, goal);
+    if ((b.snack -= dt) < 0 && b.kind === 'sheep') { b.wants = 'graze'; stir(b, dt, null, player); if (b.snack < -3.5) { b.snack = 25 + 50 * chance(); b.wants = 'stand'; } return 1; }
+    b.wants = 'stand'; return stir(b, dt, goal, player);
   }
   return { live, travel, stir, begin, open, avoid, allow, chance, between };
 }
