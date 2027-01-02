@@ -477,3 +477,127 @@ for(const [x,z] of [[0,0],[R+210,0],...lakes,...lots.slice(0,50).map(p=>[p.x,p.z
 }
 assert.deepEqual(landingNear(384,-3),[384,-3]);
 console.log('Flight landing at destinations, tower, boundary, lakes and parcels OK');
+
+// Re-plan the same crossing after widening its road. No fixed station
+// or per-camera offsets should be needed when a designer edits a span.
+import {planSpills,hits,entrance,galleryY,axisZ,sluice,crest,galleryStation,courtBed,bankProfile} from './map.mjs';
+{
+ const a={x:0,z:0,L:100,width:10,point:s=>[s,0]};
+ function trial(width){
+  const rows=[{s:0,y:ground(50,0)},{s:50,y:ground(50,0)-40}];
+  planSpills(a,rows,[[50,-50,50,50,width]]);
+  return rows[1];
+ }
+ assert.ok(trial(6).run>0);
+ assert.ok(trial(16).s>trial(6).s);
+ assert.equal(trial(100).run,0);
+ const network=[...profiles.keys()];
+ let jets=0,flush=0;
+ for(const a of channels.values())for(const [i,row] of a.cuts.entries()){
+  if(row.run===undefined)continue;
+  if(!row.run){flush++;continue}
+  assert.ok(row.run>0&&row.s+row.run<(a.cuts[i+1]?.s??a.L));
+  for(let d=0;d<=row.run;d+=.5)
+   assert.ok(!hits(...a.point(row.s+d),network,a.width/2+1),'jet intersects a road');
+  jets++;
+ }
+ assert.ok(jets);
+ console.log({jets,flush});
+ const floors=[];
+ const [gx,gz]=sluice.point(galleryStation,3.05);
+ let gallery=false;
+ scene.traverse(mesh=>{
+  if(!mesh.isInstancedMesh||mesh.geometry.type!=='BoxGeometry')return;
+  for(let i=0;i<mesh.count;i++){
+   mesh.getMatrixAt(i,matrix);
+   const e=matrix.elements,x=e[12],z=e[14],top=e[13]+e[5]/2;
+   if(Math.hypot(x-gx,z-gz)<.001&&Math.abs(top-courtBed)<.03){
+    assert.ok(top-e[5]-sluice.level(galleryStation)>3);
+    gallery=true;
+   }
+   if(Math.abs(z-axisZ)<.001&&x>entrance.join-1&&x<entrance.end&&e[10]>=entrance.width-.001&&Math.abs(top-galleryY(x))<.001)
+    floors.push([x-e[0]/2,x+e[0]/2,top]);
+  }
+ });
+ assert.ok(gallery);
+ // Cast through both actual openings, and the central masonry divider.
+ const zone=scene.getObjectByName('分水庭・側渠');
+ for(const t of [-2.8,0,2.8]){
+  const [x,z]=sluice.point(crest.s-6.2,t);
+  const ray=y=>new T.Raycaster(new T.Vector3(x,y,z),
+   new T.Vector3(sluice.dx,0,sluice.dz),0,7.2).intersectObject(zone,true);
+  const y=sluice.level(crest.s-1);
+  assert.equal(ray(y+.2).length===0,t!==0,'sluice opening '+t);
+  if(t)assert.ok(ray(y+2).length,'missing gate leaf');
+ }
+ for(let t=0;t<8.9;t+=.1){
+  const p=sluice.point(galleryStation,t);
+  assert.ok(canWalk(...p)&&Math.abs(height(...p)-courtBed)<.01,'service access '+t);
+ }
+ for(const a of channels.values())if(a.lined){
+  const rows=bankProfile(a);
+  assert.equal(rows[0].l,0);
+  assert.equal(rows.at(-1).r,a.L);
+  for(let i=1;i<rows.length;i++)assert.equal(rows[i-1].r,rows[i].l);
+  for(const [i,c] of a.cuts.entries())if(i&&c.run){
+   const end=c.s+c.run;
+   const wall=rows.find(r=>r.l<=end&&r.r>=end);
+   assert.ok(wall.y>a.cuts[i-1].y,'exposed cascade '+a.e);
+  }
+ }
+ let edge=entrance.join-1,prev=galleryY(edge+.5);
+ for(const [l,r,y] of floors.sort((a,b)=>a[0]-b[0])){
+  assert.ok(Math.abs(l-edge)<.001,'gap or overlapping entrance slabs');
+  assert.ok(Math.abs(y-prev)<=.181);
+  edge=r;prev=y;
+ }
+ assert.ok(Math.abs(edge-entrance.end)<.001&&Math.abs(prev-roadBed(edge,axisZ))<.001);
+}
+
+// A palette change must not switch a gorge shoulder to unshaded rock.
+import {gorgeRows} from './map.mjs';
+{
+ const key=p=>p.map(Math.fround).join(',');
+ const expected=new Set();
+ for(let i=1;i<gorgeRows.length;i++)for(const j of [0,1,9,10]){
+  const a=gorgeRows[i-1],b=gorgeRows[i];
+  expected.add(key([...a[j],...b[j],...b[j+1]]));
+  expected.add(key([...a[j],...b[j+1],...a[j+1]]));
+ }
+ scene.traverse(mesh=>{
+  const attrs=mesh.geometry?.attributes;
+  if(!attrs?.channel)return;
+  const {position,channel}=attrs;
+  for(let i=0;i<position.count;i+=3){
+   if(position.getZ(i)>-1600||Math.abs(position.getX(i))>120)continue;
+   if(expected.delete(key([...position.array.subarray(i*3,i*3+9)])))
+    for(let j=i;j<i+3;j++)assert.equal(channel.getX(j),-3);
+  }
+ });
+ assert.equal(expected.size,0);
+}
+
+// Walk the wet envelope, including both sides of oblique crossings.
+{
+ const nodes=new Map();
+ let reaches=0,samples=0,margin=Infinity;
+ for(const a of channels.values()){
+  for(const s of [0,a.L]){
+   const key=a.point(s).map(Math.round).join();
+   if(nodes.has(key))assert.ok(Math.abs(nodes.get(key)-a.level(s))<1e-5,'split confluence '+key);
+   nodes.set(key,a.level(s));
+  }
+  if(!a.valley)continue;
+  reaches++;
+  for(let s=0;s<=a.L;s++)for(const t of [-.5,0,.5]){
+   const dry=ground(...a.point(s,t*a.width))-a.level(s);
+   assert.ok(dry>=.15,'exposed valley pool '+[a.e,s,t,dry]);
+   margin=Math.min(margin,dry);samples++;
+  }
+ }
+ assert.ok(reaches>=26&&samples>14000);
+ console.log({reaches,samples,margin});
+ // Coincident top caps flicker when orbiting the labyrinth tower.
+ const tops=tower.map(pair=>pair[1]).sort((a,b)=>a-b);
+ for(let i=1;i<tops.length;i++)assert.ok(tops[i]-tops[i-1]>.02,'coplanar tower caps');
+}
