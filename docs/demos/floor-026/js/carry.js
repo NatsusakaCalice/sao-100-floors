@@ -11,7 +11,7 @@ export function besideYou({ x, z }, tree) {
   return best;
 }
 export function createCarry({ lamb, player, tree, canvas, button, giving, quest }) { // giving: the button for setting it down. quest(): null until it has loaded
-  const { lamb: L } = lamb, can = () => lamb.landed && !player.carrying && !player.lifting && !!player.hole && !player.falling && player.climbing < 0 && Math.hypot(L.x - player.at.x, L.z - player.at.z) < REACH;
+  const { lamb: L } = lamb, can = () => lamb.landed && !player.carrying && !player.lifting && !player.dazed && !!player.hole && !player.falling && player.climbing < 0 && Math.hypot(L.x - player.at.x, L.z - player.at.z) < REACH;
   function go() { if (!can() || !player.lift(L)) return false; button.hidden = true; canvas.focus({ preventScroll: true }); return true; }
   button.addEventListener('click', go);
   function give() { if (!quest()?.give()) return false; giving.hidden = true; canvas.focus({ preventScroll: true }); return true; }

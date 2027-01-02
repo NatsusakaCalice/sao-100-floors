@@ -40,6 +40,8 @@ export class Voyage {
     return {book:[...book],step:{...step},end:{...end},next:{...next},relay,sounded,valve,track,coat,cuff,sole};
   }
   done(id) { const l = legs.find(l=>l.id===id); return this.step[id] === l.steps.length; }
+  // 四篇渡誌的結果，寫進跨層共用的存檔
+  flags() { return Object.fromEntries(legs.map((l,i)=>['flag_f029_'+['tomorrow','two_shores','missing_weight','third_beat'][i]+'_done',this.done(l.id)])); }
   remaining(s) { return Math.max(0,Math.ceil(this.next[s.id]-this.g.playT)); }
   available(s) { return s.kind==='stamp' ? !this.book.includes(s.id) : !this.remaining(s); }
   main() {
@@ -94,9 +96,11 @@ export class Voyage {
     if(s && this.available(s)) return [s,(s.kind==='seam'?'採集':'拓印')+'・'+s.name_zh];
     return null;
   }
-  guide() { return this.focus() || this.main(); }
+  guide() { const t=this.g.place==='field'&&this.g.tales?.guide(-1); return t ? [t,t.name] : this.focus() || this.main(); }
   follow(id) {
-    this.track = id; this.route();
+    this.g.wild?.head('');
+    if(id.startsWith('tale:')){const T=this.g.tales,t=id.slice(5);this.g.ui.close();return T.s[t].n?T.follow(t):this.g.ui.toast('先去找'+T.nameOf(t)+'談談',3);}
+    this.track = id; if(this.g.tales) this.g.tales.track=''; this.route();
     this.g.ui.close(); this.g.ui.quest(this.g);
     if (id && this.g.place!=='field') this.g.ui.toast('離塔後會繼續指路');
   }
@@ -123,6 +127,7 @@ export class Voyage {
       if(!step || sites[step[0]]===m) continue;
       yield entry(sites[step[0]],step[1],()=>this.read(l,i));
     }
+    for(const l of legs) if(this.done(l.id)){const [at,label,...t]=l.later; yield entry(sites[at],label,()=>G.say([null,[t[this.end[l.id]]||t[0]]]));}
     for(const s of stamps) if(Math.abs(s.x-G.p.p.x)<4 && Math.abs(s.z-G.p.p.z)<4 && this.available(s)) yield entry(s,'拓印・'+s.name_zh,()=>this.stamp(s));
     for(const s of seams) if(Math.abs(s.x-G.p.p.x)<4 && Math.abs(s.z-G.p.p.z)<4 && this.available(s)) yield entry(s,'採集・'+s.name_zh,()=>this.harvest(s));
   }
@@ -188,6 +193,7 @@ export class Voyage {
         if(l.rhythm) G.W.ice.thicken(-63,31,23,.94);
         G.ui.toast('委託完成　'+l.name_zh,3);
         G.say([null,[this.outcome(l)]]);
+        if(G.Q.i>=11) G.tell?.();
       } else {
         if(!this.track || this.track===id) this.track=id;
         G.ui.toast('下一站　'+sites[l.steps[i+1][0]].name_zh,3);

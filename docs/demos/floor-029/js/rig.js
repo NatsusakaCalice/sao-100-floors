@@ -43,7 +43,7 @@ export class Human {
     this.t = Math.random() * 9; this.ph = 0; this.spd = 0; this.mv = 0; this.dir = 0; this.combat = 0; this.talk = 0; this.tw = 0; this.act = null; this.roll = 0; this.armed = false; this.look = 0; this.lookX = 0; this.lean = 0; this.stepSign = 1; this.st = { hy: 0 };
     this.ft = [0, 1].map(() => ({ on: false, height: 0, x: 0, z: 0, a: 0, ox: 0, oz: 0, oa: 0, st: -1, sx: 0, sz: 0, sa: 0 })); this.pv = V(); this.vel = V(); this.ac = V(); this.pa = 0; this.lx = 0; this.lz = 0; this.kk = V(); this.kv = V(); this.gz = [0, 0, 0, 0, 1]; this.up = 0; this.wa = 0; this.sw = null;
     const hold = () => { const g = new THREE.Group(); this.b.HandR.add(g); y.gripTo(g, 'R'); return g; };
-    if (weapon) { this.wp = weapon; this.wpHolder = hold(); this.wpBack = new THREE.Group(); if (y.avatar && !this.pole) y.avatar.sheath(this.wpBack); this.b.Chest.add(this.wpBack); this.wpBack.position.set(-.122, .226, -.123); this.wpBack.rotation.set(.006, 0, -Math.PI + .33); (this.pole ? this.wpHolder : this.wpBack).add(weapon); if (this.pole) this.armed = false; else this.wpBack.add(scabbardMesh(weapon.userData.L)); }
+    if (weapon) { this.wp = weapon; this.wpHolder = hold(); this.wpBack = new THREE.Group(); if (y.avatar && !this.pole) y.avatar.sheath(this.wpBack); this.b.Chest.add(this.wpBack); if (y.avatar?.cape) { this.wpBack.position.set(.17, .26, -.215); this.wpBack.rotation.set(.12, 0, Math.PI - .62); } else { this.wpBack.position.set(-.122, .226, -.123); this.wpBack.rotation.set(.006, 0, -Math.PI + .33); } (this.pole ? this.wpHolder : this.wpBack).add(weapon); if (this.pole) this.armed = false; else this.wpBack.add(scabbardMesh(weapon.userData.L)); }
     if (prop) { this.prop = prop; this.propH = hold(); this.propH.add(prop); }
   }
   setArmed(v) { if (!this.wp || v === this.armed) return; this.armed = v; if (this.pole) return; if (v || !this.root.visible) { this.sw = null; (v ? this.wpHolder : this.wpBack).add(this.wp); } else this.sw = 0; }
@@ -106,6 +106,8 @@ export class Human {
     this.lx=this.lz=this.spd=this.ph=this.dir=this.y.drop=0;
     this.bt=1;this.fresh=true;
   }
+  // 座標原點換了：上一格的位置和踩住的腳跟著移，姿勢不變
+  shift(dx, dy, dz) { this.pv.x += dx; this.pv.y += dy; this.pv.z += dz; for (const f of this.ft) { f.x += dx; f.z += dz; } if (this.y.avatar) this.y.avatar.reset(); }
   unplant() { for (const f of this.ft) { f.on = false; f.st = -1; f.height = f.ox = f.oz = f.oa = 0; } }
   plant(dt, P, bits, air, v, ya, sy, cy, mv) {
     const y = this.y, rp = this.root.position, sc = this.scale; for (let s = 0; s < 2; s++) {

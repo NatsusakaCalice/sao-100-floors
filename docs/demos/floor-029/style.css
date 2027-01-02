@@ -261,3 +261,66 @@ body:has(.lodrun) .fps-meter{display:none!important}
 .log29 tr>:first-child{text-align:left}
 .log29 button{float:right;height:32px;margin-top:-5px}
 .lodrun .log29 small{letter-spacing:0}
+/* 八區外航 */
+#pads{scale:var(--pad38,1);transform-origin:right bottom}
+#panel:has(.silver){background:#10223477;backdrop-filter:blur(6px);padding:calc(95px + env(safe-area-inset-top)) max(14px,env(safe-area-inset-left)) max(25px,env(safe-area-inset-bottom))}
+.pn.silver{--pa:#203348;--mu:#536679;--ice:#116f94;--lamp:#a55c00;--ink:#f6fbff;--ink2:#dce6ed;--ln:#9eb1c355;--red:#db9219;--ok:#056053;position:relative;background:linear-gradient(145deg,#fcfdfffa,#dce6eff7);color:#23384c;width:min(730px,100%);padding:15px clamp(14px,3vw,28px) 25px;border-top:3px solid #ffbf4a;outline:2px solid white;box-shadow:0 14px 42px #07101d55;border-radius:15px 2px 15px 2px;color-scheme:light;text-shadow:none}
+.silver svg{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;width:26px;height:26px}
+.silver header{border-bottom:1px solid #a8b8ca;padding-bottom:10px;position:relative}
+.silver header:after{content:'';background:#e5a52f;position:absolute;width:70px;height:3px;bottom:-2px}
+.silver header>svg{width:42px;height:42px;border:1px solid #b98d41;border-radius:50%;padding:7px}
+.silver header h2{font-size:21px}.silver small{display:block;color:#536679;font-size:12px;line-height:1.5}.silver header small{font:600 10px/1.6 sans-serif;letter-spacing:.22em}
+.silver .x{box-shadow:none}.silver .compass{position:absolute;top:-84px;display:flex;left:0;right:0;margin:auto;justify-content:center;gap:clamp(4px,1.2vw,12px)}
+.compass button{background:linear-gradient(#fff,#dae3ec);border:2px solid #fff;color:#374d64;box-shadow:inset 0 0 0 1px #bdccd9,0 5px 15px #10223352;display:flex;flex-direction:column;justify-content:center;align-items:center;width:clamp(49px,16vw,68px);aspect-ratio:1;border-radius:50%;font-size:13px;font-weight:700;gap:1px}
+.compass .current{background:linear-gradient(#ffe39a,#eea01d);color:#573707;outline:1px solid #ffe3a2;outline-offset:3px;box-shadow:0 2px 16px #ffbf4a99}
+.silver .line38,.silver .skills button{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px 0;flex-wrap:wrap}
+.silver .line38>span{flex:1}.silver select,.silver .chip,.silver .sec{color:#213a52;background:#ffffff96;border:1px solid #a8bbca;border-radius:22px;padding:9px 13px;min-height:43px;font:600 14px/1.35 var(--bd)}
+.silver select{width:100%;margin:8px 0;font-size:16px}.silver .line38 select{flex:1;width:auto;margin:0}.silver .chip:hover,.silver .chip:active{background:#ffd474}
+.silver .tip38{color:var(--mu);font-size:14px}.silver .skills button{width:100%;border-bottom:1px solid #afbfce;min-height:42px;text-align:left;font-weight:bold}
+.silver details{border-bottom:1px solid #9cb0be88;padding:9px 0}.silver summary{padding:7px 0;cursor:pointer;font-weight:700}.silver details p{font-size:14px;color:var(--mu)}
+#panel .silver canvas:not(#big){width:100%;display:block;border-radius:8px;touch-action:none}
+.silver .doll{display:flex;align-items:center;justify-content:center;gap:5%;background:radial-gradient(ellipse at 25% 58%,#d2f1ff,#a7bece 48%,#8295aa);border-radius:6px;color:#fff;min-height:150px}
+.silver .doll strong{font-size:clamp(18px,5vw,26px);overflow-wrap:anywhere}.silver .doll small{color:white}.silver .doll>div{padding:8px;max-width:50%}
+#panel .silver .doll canvas{width:43%;max-width:170px}
+.silver .entry,.silver .logmast,.silver .atlas,.silver .maptools,.silver .levels,.silver .cards,.silver .album{--pa:#fff;--mu:#c6d5df;--lamp:#ffc15e;--ice:#9fe1fc;--ok:#cbebcf;--ink:#13283a;color:#ecf5ff;background-color:#22374b}
+.silver .entry small,.silver .logmast small,.silver .atlas small{color:#d0e4f0}
+.silver .pri{color:#102535;background:#f6bc50}
+@media(max-height:480px){#panel:has(.silver){padding-top:73px}.silver .compass button{width:50px;font-size:11px}.silver .compass svg{width:20px;height:20px}.silver .compass{top:-65px}.pn.silver{padding-top:8px}}
+@media(max-width:360px){.silver .chip{font-size:12px;padding:7px 10px}.compass button{font-size:11px}}
+.silver .pouch span{color:#ecf5ff}
+.silver .codex40{position:relative;border-radius:9px;background:radial-gradient(ellipse at 50% 77%,#7298aa 0,#2c526c 43%,#102438 95%);box-shadow:inset 0 0 0 1px #dcb375;overflow:hidden}
+.silver .codex40 :is(b,i,small){position:absolute;color:#fff;font:600 12px/1.4 var(--bd);pointer-events:none;text-shadow:0 1px 4px #001529}
+.silver .codex40 b{top:9px;left:10px;color:#ffdb91}.silver .codex40 i{right:10px;top:9px}.silver .codex40 small{bottom:6px;right:10px}
+.silver .codex40+div details{padding:2px 0;margin-bottom:10px}.silver .codex40+div b{color:#845310;font-size:14px}
+#panel .silver .codex40 canvas{touch-action:pan-y;cursor:grab}
+.silver .line38 button[aria-label$="位首領"],.silver .line38 button[aria-label$=" chief"]{min-width:44px;font-size:21px;line-height:1;margin-left:3px}
+
+/* 鎖定巨獸時保留中央視野，將入區提示收至螢幕下緣。 */
+body.giant-focus #area{display:none}
+body.giant-focus #toast{top:auto!important;bottom:max(6px,env(safe-area-inset-bottom));max-width:58vw;line-height:1.3}
+body.giant-focus #toast div{font-size:12px;padding:4px 8px;border-radius:6px}
+@media(orientation:portrait){body.giant-focus #toast{max-width:87vw}}
+body.giant-focus:has(#toast:not(:empty)) .fps-meter{visibility:hidden!important}
+/* 走進一個地方，地名底下一句感官描寫 */
+#area small{display:block;margin:.5em auto 0;max-width:min(30em,82vw);font:500 clamp(13px,1.5vw,16px)/1.6 var(--bd);letter-spacing:.04em;opacity:.92}
+@media (max-height:430px){#area small{font-size:13px}}
+/* 起始畫面角落四顆按鈕，窄螢幕改成圖示在上、字在下 */
+@media (max-width:600px){.ss-cor button{flex-direction:column;gap:3px;padding:0 5px;font-size:12px;letter-spacing:0;line-height:1.2;max-width:86px;text-align:center}}
+/* 英文介面：字比較長，會換行的地方讓它換，圓鈕的字小一點 */
+html[lang=en] #mate.rdy span::after{content:"  Switch ready"}
+html[lang=en] #area i{display:none}
+html[lang=en] #area b{letter-spacing:.02em;margin-right:0;font-size:clamp(26px,4.4vw,44px);padding:0 16px}
+html[lang=en] #area small{letter-spacing:0;max-width:min(34em,84vw)}
+html[lang=en] .ss{--n:7!important}
+html[lang=en] .ss h1{letter-spacing:.02em;padding-left:0}
+html[lang=en] :is(.ss-cor,.ss-save) button{letter-spacing:0}
+html[lang=en] #tkP{letter-spacing:0;line-height:1.5}
+html[lang=en] #usebtn{white-space:normal;width:max-content;max-width:min(74vw,440px);line-height:1.3}
+html[lang=en] #skill{letter-spacing:.02em!important;font-size:24px}
+html[lang=en] .ky{font-size:11px;overflow-wrap:normal}
+html[lang=en] .compass button{font-size:11.5px;letter-spacing:-.01em}
+html[lang=en] .kv{grid-template-columns:minmax(6.5em,auto) 1fr}
+html[lang=en] :is(.go,.maptools button,.sec,.pri){overflow-wrap:break-word;hyphens:auto}
+html[lang=en] .views{flex-wrap:wrap}
+html[lang=en] :is(#panel,.tk,#toast,#tut){hyphens:auto}
+@media (max-width:600px){html[lang=en] #load{width:min(252px,62vw)}html[lang=en] #load b{font-size:13px}}

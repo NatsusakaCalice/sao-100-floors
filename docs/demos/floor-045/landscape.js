@@ -5,7 +5,7 @@ import {survey} from './survey.js';
 import {furnish,crown as foliage} from './districts.js';
 import {leaves} from './understory.js';
 import {weather} from './craft.js';
-import {gaugeY,channels,bents,freeboard,R,cell,roofY,ground,seedRoads as roads,streams,lakes,trunks,branches,waterColors,gorgeRows,gorgeEdges,hits,wet,block,canWalk,places,lots} from './map.mjs';
+import {jetRun,waterLevelAt,gaugeY,channels,bents,freeboard,R,cell,roofY,ground,seedRoads as roads,streams,lakes,trunks,branches,waterColors,gorgeRows,gorgeEdges,hits,wet,block,canWalk,places,lots} from './map.mjs';
 export function build(scene){
  const {sin,cos,PI,abs,hypot}=Math, tau=2*PI;
  let seed=45;
@@ -30,10 +30,10 @@ export function build(scene){
  const sector=(x,z,n)=> Math.min(n-1,Math.floor((R+x)*n/(2*R)))*n+Math.min(n-1,Math.floor((R+z)*n/(2*R)));
  // Split the hillside and surface canal around the entrance, preserving
  // exact interpolated edges on every intersected triangle.
- function tri(a,b,c,color){
+ function tri(a,b,c,color,tag){
   if(Math.max(a[0],b[0],c[0])<=160||Math.min(a[0],b[0],c[0])>=181||
      Math.max(a[2],b[2],c[2])<=-238||Math.min(a[2],b[2],c[2])>=-230){
-   emit(a,b,c,color);return;
+   emit(a,b,c,color,tag);return;
   }
   let poly=[a,b,c];
   for(const [axis,edge,sign] of [[0,160,1],[0,181,-1],[2,-238,1],[2,-230,-1]]){
@@ -49,22 +49,23 @@ export function build(scene){
     (v<0?outside:inside).push(q);
     p=q;u=v;
    }
-   for(let j=2;j<outside.length;j++)emit(outside[0],outside[j-1],outside[j],color);
+   for(let j=2;j<outside.length;j++)emit(outside[0],outside[j-1],outside[j],color,tag);
    poly=inside;
   }
  }
- function emit(a,b,c,color){
+ function emit(a,b,c,color,tag){
   const id=sector(a[0],a[2],6);
   if(!tiles.has(id))tiles.set(id,{vertices:[],colors:[],water:[]});
   const {vertices,colors,water}=tiles.get(id);
   vertices.push(...a,...b,...c);tint.set(color);
   const retaining=color===0x95836b||color===0x887962||color===0x866e57;
-  const type=color===0x5fc7dc?-6:retaining?-5:meadow.has(color)?-3:color===blue?1:color===waterColors.branch?2:color===0xb59770?-2:color===0xbba285||color===0xa88f73?-4:
+  const type=color===0x768077?-7:color===0x5fc7dc?-6:retaining?-5:meadow.has(color)?-3:color===blue?1:color===waterColors.branch?2:color===0xb59770?-2:color===0xbba285||color===0xa88f73?-4:
    [0xd6bf99,0xc2ab8c,0xb69d80,0xb5a683,0x9b8969,0xb39771].includes(color)?-1:0;
-  water.push(type,type,type);
+  const surface=tag??type;
+  water.push(surface,surface,surface);
   for(let i=0;i<3;i++)colors.push(tint.r,tint.g,tint.b);
  }
- function quad(a,b,c,d,color){tri(a,b,c,color);tri(a,c,d,color)}
+ function quad(a,b,c,d,color,tag){tri(a,b,c,color,tag);tri(a,c,d,color,tag)}
  function tile(x,z){
   const r=Math.max(1,hypot(x,z)/R);return [x/r,ground(x/r,z/r),z/r];
  }
@@ -94,9 +95,9 @@ export function build(scene){
   for(let j=0;j<a.length-1;j++){
    if(j===5)continue;
    const band=Math.min(j,10-j);
-   const grass=a[j][1]>340?0x889a91:a[j][1]>236?0x596c51:0x82a965;
+   const grass=0x80895b; // Shader derives biome continuously from world elevation.
    const rock=[grass,grass,0x77796b,0x605d58,0x4d534d,0x214257];
-   quad(a[j],b[j],b[j+1],a[j+1],rock[band]);
+   quad(a[j],b[j],b[j+1],a[j+1],rock[band],band<2?-3:undefined);
   }
   const drop=a[5][1]-b[5][1], plunge=drop>25;
   const point=(row,k,h)=>[row[5][0]+(row[6][0]-row[5][0])*k,row[5][1]+h,row[5][2]];
@@ -192,42 +193,65 @@ export function build(scene){
  // Old adit. The feed lip and tail stand on the same profile as the stream.
  const chalk=0xe4d6b7,bronze=0xba8446;
  const lip=ground(140,-225);
- // Interlocked spill sheets. Use the same seam on both sides of each
- // strip, accelerating into the plunge pool and clearing the dry gallery.
- for(let j=0;j<18;j++){
-  const side=(n,k)=>{
-   const z=-229.9+k*.96;
-   return [140+49*n+sin(k*1.71)*n,lip+.35-(lip-39)*n**1.48,z];
-  };
-  for(let k=0;k<16;k++){
-   const a=k/16,b=(k+1)/16;
-   quad(side(a,j),side(a,j+1),side(b,j+1),side(b,j),0x5fc7dc);
-  }
-  add(hedge,0xd5f8ed,190+sin(j),41.25,-229+j*.93,6,1.36,2);
- }
- // Break up the lip with a scalloped spill and a turbulent apron. The
- // still reaches on either side remain horizontal, even along a bend.
+ const toeRoads=roads.filter(([a,b,c,d])=>b!==d&&Math.min(a,c)<220&&Math.max(a,c)>150&&Math.min(b,d)<-90&&Math.max(b,d)>-360);
+ // The survey owns water geometry, including the adit. Only place foam
+ // on its computed toes. A mesh sized to the drop would protrude above it.
  for(const [edge,a] of channels){
   if(gorgeEdges.has(edge)||a.z>2600)continue;
   const w=a.width;
   for(let i=1;i<a.cuts.length;i++){
-   const {s,y}=a.cuts[i],h=a.cuts[i-1].y-y;
-   if(h<.4||h>28)continue;
-   const run=Math.min(h*1.16+1.2,((a.cuts[i+1]?.s??a.L)-s)*.65);
-   const at=(j,t)=>{
-    const k=j/16,bulge=sin(k*PI)**.42*(.82+.12*sin(j*2.4+s)+.06*cos(j+s));
-    const [x,z]=a.point(s+run*t*bulge,(k-.5)*w);
-    return [x,y+h*(1-t*t),z];
-   };
-   for(let j=0;j<16;j++){
-    for(let k=0;k<4;k++)quad(at(j,k/4),at(j+1,k/4),at(j+1,(k+1)/4),at(j,(k+1)/4),0x5fc7dc);
-    const p=at(j,1);
-    if(w>=18&&(j===1||j===15)&&!hits(p[0],p[2],roads,6)){
-     const r=at(j,.68);
-     add(hedge,0x5b6057,r[0],y+h*.32,r[2],w*.25,h*1.59,run*1.86,Math.atan2(a.dx,a.dz));
-    }
-    if(j&&!hits(p[0],p[2],roads,1))add(hedge,0xaccfc2,p[0],y+.03,p[2],w*.14,.28+.15*cos(j),w*.14);
+   const {s,y,run}=a.cuts[i];
+   if(!run)continue;
+   for(let j=1;j<16;j++){
+    const u=j/16-.5;
+    const [x,z]=a.point(s+jetRun(run,u),u*w);
+    if(hits(x,z,roads,1)||Math.abs((waterLevelAt(x,z)??Infinity)-y)>.01)continue;
+    add(hedge,0xaccfc2,x,y+.03,z,w*.14,.28+.15*cos(j),w*.14);
    }
+  }
+  if(a.valley){
+   // Flanking rock spurs confine the chute. Each fan spans both pools
+   // and tapers into the bank, leaving a continuous open central thread.
+   for(const [index,row] of a.cuts.entries()){
+    if(!row.run)continue;
+    const y=a.cuts[index-1].y,h=y-row.y;
+    const phase=sin(index*2.4+a.x);
+    const before=Math.min(w*.32,(row.s-a.cuts[index-1].s)*.4);
+    const after=Math.min(w*.33,((a.cuts[index+1]?.s??a.L)-row.s-row.run)*.52);
+    for(const side of [-1,1]){
+     const reach=w*(.29+.15*side*phase+.045*cos(row.s));
+     const rock=(k,j)=>{
+      const across=j/5,t=k/10;
+      const station=row.s-before+t*(before+row.run+after);
+      const arc=sin(PI*t)**.5;
+      const inset=reach*arc*(.94+.09*sin(k*3+side+row.s));
+      const [x,z]=a.point(station,side*(w*.5-inset*across));
+      const lip=Math.min(1,Math.max(0,(station-row.s)/row.run));
+      const crest=y-h*lip*lip;
+      const relief=Math.min(3.5,h*.43)*arc*(1.12+.31*sin(k*2.7+j+side));
+      return [x,crest+relief*(1-across**3)-(.48+h*lip*(1-lip))*across**6-.12,z];
+     };
+     for(let k=0;k<10;k++)for(let j=0;j<=5;j++){
+      const p=rock(k,j),q=rock(k+1,j);
+      if(hits(p[0],p[2],roads,1)||hits(q[0],q[2],roads,1))continue;
+      const foot=v=>[v[0],row.y-.45,v[2]];
+      if(j===0||j===5)quad(p,q,foot(q),foot(p),0x635f54,-7);
+      if(j<5)quad(p,q,rock(k+1,j+1),rock(k,j+1),0x635f54,-7);
+     }
+    }
+   }
+   // Cluster rough rock around the drops. Leave alternating pools open.
+   for(const sign of [-1,1])for(let s=w*.6;s<a.L-w*.6;s+=2.3+.95*cos(s*3)){
+    const near=a.cuts.some(c=>c.s&&Math.abs(c.s-s)<5);
+    if(!near&&sin(s*.23+sign*2+a.z)<.38)continue;
+    const r=Math.min(w*.23,1.3+(near?2.4:1.1)*(1+.46*sin(s*41)));
+    const [x,z]=a.point(s,sign*(w*.5-r*.51));
+    if(hits(x,z,roads,r+1))continue;
+    const y=a.level(s);
+    if(Math.abs((waterLevelAt(x,z)??Infinity)-y)>.01)continue;
+    add(hedge,s%4<2?0x706957:0x55584e,x,y+r*.12,z,r*1.35,r*(.69+.27*cos(s)),r*1.52,s);
+   }
+   continue;
   }
   // Inset gravel toes along open banks. No random draws from the town seed.
   if(w<18||a.z< -550)continue;
@@ -248,11 +272,20 @@ export function build(scene){
    const ridge=sin(u*.28+t*3)+.32*sin(u*1.24-t*5)+.16*cos(u*3.6+t*7)+.22*sin(t*72+u*.48);
    const taper=Math.min(1,u/12);
    const ledge=Math.floor(t*11+sin(u*.166)*.34);
-   const height=lip+ridge*1.8-u*.24;
+   const retreat=sign>0?Math.max(0,Math.min(1,(u-17)/44)):0;
+   const fade=retreat*retreat*(3-2*retreat);
+   const height=(lip+ridge*1.8-u*.24)*(1-fade)+(ground(131,z)-4)*fade;
    const y=24+(height-24)*t;
    const flank=Math.min(1,(110-u)/28);
    const x=197-41*t+flank*taper*(ridge*2.64+sin(ledge*5+u*.04)*.72+4.3)-38*(1-flank);
-   return [x,y,z];
+   // Retract the toe behind the road corridor, leaving the upper cliff.
+   const edge=toeRoads.reduce((limit,[a,b,c,d,w])=>{
+    if(b===d||z<Math.min(b,d)-w||z>Math.max(b,d)+w)return limit;
+    const at=a+(c-a)*Math.max(0,Math.min(1,(z-b)/(d-b)));
+    if(at<150||at>220)return limit;
+    return Math.min(limit,at-(w/2+1)*Math.hypot(c-a,d-b)/Math.abs(d-b));
+   },210);
+   return [Math.min(x*(1-fade)+fade*131,edge),y,z];
   };
   for(let i=0;i<220;i++){
    const u=i*.5;
@@ -361,13 +394,13 @@ export function build(scene){
  const base=ground(0,150),sill=base+22,crown=roofY-30;
  drum(300,underside,sill,iron);
  drum(262,sill-2,crown+2,0xc4b28d);
- drum(298,crown,roofY,iron);
+ drum(298,crown,roofY-.2,iron);
  drum(300,roofY-8,roofY,gold);
- drum(290,crown-6,crown+3,teal);
+ drum(290,crown-6,crown-.1,teal);
  const bays=8,pitch=(crown-sill)/bays;
  for(let k=0;k<=bays;k++){
   const y=sill+k*pitch;
-  drum(284,y-5,y+5,teal);
+  drum(284,y-5,y+3.25,teal);
   drum(290,y-4,y-2,gold);
   drum(292,y+3,y+5,iron);
   if(k===bays)break;
@@ -492,21 +525,7 @@ export function build(scene){
   }
   detail=false;
  }
- // Quay copings break at crossings. The path surface remains continuous across water.
- for(const edge of streams){
-  const [x,z,u,v,w]=edge;
-  if(x>=-605&&x<=-255&&z>=-820&&z< -600)continue;
-  if(z< -1420||z> -550||x< -1220||x>1040)continue;
-  const len=hypot(u-x,v-z),n=Math.ceil(len/9),dx=(u-x)/len,dz=(v-z)/len;
-  for(let i=0;i<n;i++)for(const sign of [-1,1]){
-   const a=x+dx*len*(i+.5)/n+sign*dz*(w/2+.64),b=z+dz*len*(i+.5)/n-sign*dx*(w/2+.64);
-   if(hits(a,b,roads,5)||wet(a,b,.2)||b> -920&&b< -856&&abs(a+1000)<88)continue;
-   if(x===-560&&z===-1110&&b> -1044&&b< -1004)continue;
-   const channel=channels.get(edge),y=channel.level(len*(i+.5)/n);
-   const base=Math.min(y-.4,ground(a,b)-.25);
-   box(0xb69e7e,a,(base+y+1.23)/2,b,1.55,y+1.23-base,len/n+.04,Math.atan2(dx,dz));
-  }
- }
+ // Copings are emitted by the same clipped shoreline as the canal.
  for(let x=-1240;x<=-960;x+=28)for(let z=-1030;z<=-770;z+=30)
   if(canBuild(x,z,10)&&rand()>.22&&!lots.some(p=>hypot(p.x-x,p.z-z)<18))house(x,z,8,11,1+Math.floor(rand()*2));
  for(let x=-200;x<0;x+=50)for(let z=-714;z< -555;z+=14){
@@ -699,7 +718,8 @@ export function build(scene){
   s.vertexShader='attribute float channel; varying float river; varying vec3 surfaceP;\n'+s.vertexShader.replace('#include <begin_vertex>',
    '#include <begin_vertex>\n surfaceP=position;river=channel;');
   s.uniforms.flow=ripple;
-  s.fragmentShader=`uniform float flow; varying vec3 surfaceP; varying float river;
+  s.uniforms.lakeBounds={value:lakes.map(b=>new T.Vector4(...b))};
+  s.fragmentShader=`uniform vec4 lakeBounds[${lakes.length}]; uniform float flow; varying vec3 surfaceP; varying float river;
   float seed45(vec2 p){
    vec3 q=fract(p.xyx*vec3(.1031,.103,.0973));
    q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);
@@ -714,7 +734,13 @@ export function build(scene){
    float nearField=1.-smoothstep(64.,315.,distance(surfaceP,cameraPosition));
    float relief=0.;
    vec2 slope45=vec2(0.);
-   if(river< -5.5){
+   if(river< -6.5){
+    vec2 strata=vec2(st.x*.79+st.y*.67,surfaceP.y+.25*sin(st.x*.7+st.y*.5));
+    float grain=field45(strata*2.3);
+    float bedding=field45(strata*vec2(.46,1.6)+grain*.31);
+    vec3 shale=mix(vec3(.06,.063,.056),vec3(.31,.273,.205),bedding*.76+grain*.24);
+    diffuseColor.rgb=mix(shale,vec3(.14,.174,.068),smoothstep(.46,.86,field45(st*.3))*.68);
+   }else if(river< -5.5){
     float h=surfaceP.y+flow*6.;
     float foam=field45(st*1.75+vec2(.15*h,.11*h));
     float strands=field45(st*4.+vec2(.06*h,-.12*h));
@@ -739,23 +765,29 @@ export function build(scene){
     diffuseColor.rgb=mix(grass,alpine,slope);
    }
    if(river>.5&&cameraPosition.y<650.){
-    float shoal=field45(st*.042)*.64+field45(st*.21)*.36;
-    diffuseColor.rgb=mix(vec3(.018,.122,.169),vec3(.049,.287,.283),shoal);
+    // Approximate optical depth from the same ellipses as the shoreline.
+    float shoal=field45(st*.054)*.69+field45(st*.21)*.31;
+    float inland=0.;
+    for(int i=0;i<${lakes.length};i++){
+     vec4 lake=lakeBounds[i];
+     float d=(1.-length((st-lake.xy)/lake.zw))*min(lake.z,lake.w);
+     inland=max(inland,d);
+    }
+    float depth=mix(.52,.98,shoal)+smoothstep(0.,54.,inland+4.*shoal)*2.6;
+    vec3 clearWater=mix(vec3(.025,.206,.187),vec3(.064,.32,.274),shoal);
+    diffuseColor.rgb=mix(clearWater,vec3(.007,.057,.109),1.-exp(-.48*depth));
    }
    if(nearField>0.){
     float fleck=fract(52.982*fract(dot(floor((st+surfaceP.y*.37)*39.),vec2(.06711,.00583))));
     vec3 col=diffuseColor.rgb;
-    if(river< -5.5){col+=.04*fleck;}else if(st.x>139.&&st.x<190.&&st.y> -230.&&st.y< -212.&&col.b>col.r*1.09&&col.g>col.r*1.1&&surfaceP.y>41.){
-     float t=surfaceP.y*.32+flow*4.1;
-     float thread=st.y*17.+sin(surfaceP.y*.15+st.y*7.)+.44*sin(t+st.y*3.);
-     float froth=smoothstep(.32,1.,sin(thread)*.72+sin(thread*1.68)*.28);
-     float spray=1.-smoothstep(39.,49.,surfaceP.y);
-     col=mix(vec3(.09,.38,.44),vec3(.74,.89,.87),clamp(froth*.42+.09*fleck+.23+.095*sin(t+thread*.4)+spray,0.,1.));
-    }else if(river>.5){
-     float chop=field45(st*vec2(.73,2.2)+vec2(flow*.29,-flow*.55));
-     slope45=vec2(chop-.5,field45(st*1.5-flow*.38)-.5)*.32*nearField;
-     float wave=sin(st.y*8.3+sin(st.x*3.3+flow)+st.x*.74)*sin(st.x*1.45+st.y*4.3+sin(st.y*6.+flow));
-     col=col*(.8+.46*chop)+vec3(.14,.22,.24)*smoothstep(.53,1.,wave)*(1.-smoothstep(12.,65.,distance(surfaceP,cameraPosition)));
+    if(river< -5.5){col+=.04*fleck;}else if(river>.5){
+     vec2 drift=vec2(flow*.18,-flow*.28);
+     float chop=field45(st*vec2(1.25,3.8)+drift);
+     float crossWave=field45(st.yx*vec2(2.8,1.3)-drift*.63);
+     slope45=(vec2(chop,crossWave)-.5)*.14*nearField;
+     float crest=sin(dot(st,vec2(3.7,15.))+chop*5.+flow*1.4);
+     float sparkle=smoothstep(.78,.98,crest)*smoothstep(.55,.87,crossWave);
+     col=col*(.93+.14*chop)+vec3(.05,.089,.09)*sparkle*(1.-smoothstep(8.,37.,distance(surfaceP,cameraPosition)));
     }else{
      float grit=field45(st*9.8);
      float stain=field45(st*.35)*.55+field45(st*1.7)*.45;
@@ -783,6 +815,10 @@ export function build(scene){
     }
     diffuseColor.rgb=mix(diffuseColor.rgb,col,nearField);
    }
+  `).replace('#include <opaque_fragment>',`
+   #include <opaque_fragment>
+   // Alpha is a water mask only on the opaque offscreen cinema buffer.
+   if(river>.5)gl_FragColor.a=.25;
   `).replace('#include <roughnessmap_fragment>',`
    #include <roughnessmap_fragment>
    if(river>.5)roughnessFactor=.21;
@@ -800,6 +836,7 @@ export function build(scene){
   const pos=g.attributes.position,v=new T.Vector3();
   const count=inst?m.count:pos.count/3;
   const matrices=inst&&m.instanceMatrix.array.slice(),colors=inst&&m.instanceColor.array.slice();
+  if(inst)m.userData.traceSource={matrices,colors};
   if(!inst)g.setIndex(new T.BufferAttribute(Uint32Array.from({length:pos.count},(_,i)=>i),1).setUsage(T.DynamicDrawUsage));
   for(let i=0;i<count;i++){
    let range=Infinity;
@@ -824,11 +861,11 @@ export function build(scene){
    c.ids.push(i);
   }
   const groups=Array.from(chunks.values());
-  local.push((p,camera,rangeScale)=>{
+  local.push((p,camera,rangeScale,treeScale)=>{
    let changed=false;
    for(const c of groups){
     const show=(!detail||!!p)&&(!camera||
-      (c.bounds.distanceToPoint(p)<c.range*rangeScale&&(view.intersectsSphere(c.bounds)||m.castShadow&&c.bounds.distanceToPoint(p)<85)));
+      (c.bounds.distanceToPoint(p)<c.range*(tree?treeScale:rangeScale)&&(view.intersectsSphere(c.bounds)||m.castShadow&&c.bounds.distanceToPoint(p)<85)));
     if(c.active!==show){changed=true;c.active=show}
    }
    if(!changed)return;
@@ -848,12 +885,12 @@ export function build(scene){
    }
   });
  }
- ceiling.userData.frontages=(p,camera,boost=false)=>{
+ ceiling.userData.frontages=(p,camera,range=1,trees=range)=>{
   if(camera){
    camera.updateMatrixWorld();
    view.setFromProjectionMatrix(vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
   }
-  for(const update of local)update(p,camera,boost?1.65:1);
+  for(const update of local)update(p,camera,range,trees);
  };
  for(const {vertices,colors,water} of tiles.values()){
  const shape=new T.BufferGeometry();

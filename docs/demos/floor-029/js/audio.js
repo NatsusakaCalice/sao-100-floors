@@ -1,4 +1,5 @@
 import {Score} from './score.js';
+import {RegionScore} from './region-score.js';
 import { clamp, lerp } from './util.js';
 const mtof = m => 440 * Math.pow(2, (m - 69) / 12);
 export class Sound {
@@ -7,7 +8,7 @@ export class Sound {
     if (this.ok) { this.ac.state !== 'running' && this.ac.resume?.(); return; } const AC = globalThis.AudioContext || globalThis.webkitAudioContext; if (!AC) return; try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { }
     try { const ac = this.ac = new AC(); this.master = ac.createGain(); const cp = ac.createDynamicsCompressor(); cp.threshold.value = -14; cp.ratio.value = 4; this.master.connect(cp).connect(ac.destination); this.sfx = ac.createGain(); this.mus = ac.createGain(); this.amb = ac.createGain(); [this.sfx, this.mus, this.amb].forEach(g => g.connect(this.master)); this.setVol();
       const n = ac.sampleRate * 2, nb = this.nb = ac.createBuffer(1, n, ac.sampleRate), d = nb.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; const L = ac.sampleRate * 2.4, ir = ac.createBuffer(2, L, ac.sampleRate); for (let c = 0; c < 2; c++) { const q = ir.getChannelData(c); for (let i = 0; i < L; i++) q[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / L, 2.6); } this.rv = ac.createConvolver(); this.rv.buffer = ir; const rg = ac.createGain(); rg.gain.value = .32; this.rv.connect(rg).connect(this.master); this.send = ac.createGain(); this.send.gain.value = .5; this.send.connect(this.rv); this.mus.connect(this.send);
-      const w = ac.createBufferSource(); w.buffer = nb; w.loop = true; const f = this.wf = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = .7; const g = this.wg = ac.createGain(); g.gain.value = .05; w.connect(f).connect(g).connect(this.amb); w.start(); this.score=new Score(ac,this.mus); this.ok = true; this.next = ac.currentTime + .2; this.step = 0; ac.resume?.(); } catch (e) { this.ok = false; }
+      const w = ac.createBufferSource(); w.buffer = nb; w.loop = true; const f = this.wf = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 420; f.Q.value = .7; const g = this.wg = ac.createGain(); g.gain.value = .05; w.connect(f).connect(g).connect(this.amb); w.start(); this.score=new Score(ac,this.mus);this.regions=new RegionScore(ac,this.mus); this.ok = true; this.next = ac.currentTime + .2; this.step = 0; ac.resume?.(); } catch (e) { this.ok = false; }
   }
   setVol(v) { if (v) Object.assign(this.vol, v); if (!this.master) return; this.master.gain.value = this.vol.on ? .9 : 0; this.sfx.gain.value = this.vol.sfx; this.mus.gain.value = this.vol.mus * .55; this.amb.gain.value = this.vol.sfx; }
   pause(p) { if (!this.ok) return; p ? this.ac.suspend?.() : this.ac.resume?.(); }
@@ -19,6 +20,10 @@ export class Sound {
   play(n, p, v = 1) {
     if (!this.ok || !this.vol.on || this.ac.state !== 'running') return; const t = this.ac.currentTime + .002, [pan, k0] = this.at(p), k = k0 * v, r = Math.random; if (k < .015) return;
     switch (n) {
+      case 'gust': this.nz(t,2.8,480,130,.74,.29*k,'bandpass',pan);break;
+      case 'timber': this.nz(t,.47,440,118,3,.26*k,'bandpass',pan);this.nz(t+.28,.2,790,360,5,.1*k,'bandpass',pan);break;
+      case 'icegrain': this.nz(t,.7,3700,900,5,.17*k,'bandpass',pan);this.nz(t+.27,.47,650,100,3,.34*k,'bandpass',pan);break;
+      case 'rigging': for(let j=0;j<3;j++)this.nz(t+.16*j,.22,1350,260,1.5,.21*k,'bandpass',pan);break;
       case 'snow': this.nz(t, .11, 900 + r() * 500, 380, .8, .16 * k, 'bandpass', pan); this.nz(t + .03, .07, 2600, 1500, 1.2, .05 * k, 'bandpass', pan); break;
       case 'ice': this.nz(t, .05, 3200 + r() * 900, 1800, 1.5, .13 * k, 'bandpass', pan); this.tn(t, .06, 420 + r() * 80, 200, .07 * k, 'triangle', pan); break;
       case 'stone': this.nz(t, .055, 1500 + r() * 400, 700, 1.2, .15 * k, 'bandpass', pan); this.tn(t, .05, 190, 90, .08 * k, 'sine', pan); break;
@@ -67,8 +72,9 @@ export class Sound {
   update(dt, mode, wind = .5, reelTime) {
     if (!this.ok || this.ac.state !== 'running') return; const ac = this.ac, now = ac.currentTime; this.wg.gain.setTargetAtTime(.02 + .07 * wind, now, .8); this.wf.frequency.setTargetAtTime(300 + 380 * wind + 160 * Math.sin(now * .37), now, .6);
     if(mode?.startsWith('boss')||mode==='harbour')this.score.load();
-    if(this.score.play(mode,reelTime))mode='orchestra';
-    else if(mode==='boss3')mode='boss2';
+    if(this.score.play(mode,reelTime)){this.regions?.stop();mode='orchestra';}
+    else if(mode?.startsWith('region-'))mode=this.regions?.play(mode)?'region-audio':'tower';
+    else if((this.regions?.stop(),mode==='boss3'))mode='boss2';
     else if(mode==='harbour')mode='tower';
     if (mode !== this.mode) {
       const fight = /boss|fight|orchestra/.test(mode + this.mode), out = fight ? 1.1 : 2.4, into = fight ? .7 : 2.0; this.mode = mode; for (const v of this.voices ??= []) if (!v.end) { v.end = now + out; v.bus.gain.cancelScheduledValues(now); v.bus.gain.setTargetAtTime(0, now, out / 4); }

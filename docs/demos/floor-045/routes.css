@@ -5,13 +5,35 @@
  padding:0 12px;min-height:40px;text-decoration:none}
 .routes a:hover,.routes a:focus-visible{background:#ffdf9f;color:#103140}
 @media(max-width:930px),(pointer:coarse),(max-height:530px){
- header h1,header svg{display:none}
- header{padding:0;left:10px;top:max(6px,env(safe-area-inset-top))}
- header b,header small{font-size:11px;letter-spacing:.08em}
+ body>header h1,body>header svg{display:none}
+ body>header{padding:0;left:10px;top:max(6px,env(safe-area-inset-top))}
+ body>header b,body>header small{font-size:11px;letter-spacing:.08em}
  .routes{margin-top:2px}
  .routes a{font-size:13px;min-height:36px;padding:0 7px}
 }
 @media(max-width:360px){
- header{left:4px}
+ body>header{left:4px}
  .routes a{font-size:12px;padding:0 5px}
 }
+
+#loops{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:14px}
+#loops button{text-align:left}
+body[data-survey] #variant,body[data-survey] #edit,#station[hidden]{display:none}
+#station{background:#ffda8f;color:#143744;font-weight:700}
+@media(max-width:700px),(pointer:coarse){
+ .routes button{min-height:32px;padding:4px 7px;font-size:12px}
+ .routes a{font-size:11px;min-height:32px}
+ #station{font-size:12px;padding:4px 6px}
+}
+@media(max-width:520px){
+ .routes #surveyMode{position:fixed;left:10px;top:calc(max(6px,env(safe-area-inset-top)) + 62px)}
+ body:not(.map) .routes #surveyMode{display:none}
+ .routes #district{padding:3px 5px;font-size:12px}
+}
+
+#field{margin-bottom:12px;border:1px solid #77c8cb66;border-radius:14px;background:#13404b}
+#field summary{padding:12px;color:var(--gold);font-weight:bold;cursor:pointer}
+#field p{margin:0 12px 10px;font-size:14px;line-height:1.55;color:#def6f6}
+#field div{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:0 9px 10px}
+#field button{font-size:14px;padding:8px 3px}
+#stage{font-variant-numeric:tabular-nums}

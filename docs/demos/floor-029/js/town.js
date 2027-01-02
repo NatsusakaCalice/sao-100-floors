@@ -1,5 +1,6 @@
 import { rim } from './rim.js';
 import { settlements,contact } from './settlements.js';
+import { buildHamlets } from './hamlets.js';
 import { harbour } from './harbour.js';
 import { recordRelief } from './relief.js';
 import { buildRelay } from './relay.js';
@@ -42,7 +43,7 @@ export function cabin(k, { w = 7, d = 6, h = 2.7, pitch = .82, door = 0, win = [
 }
 export function boat(k, m, L = 6, up = true, tone = '#7b6450', seed = 1, holes = 0) { k.at(m, k => { k.add('hull', hullGeo(L, L * .19, L * .15, 18, 8, holes, seed), up ? null : mat4(0, 0, 0, Math.PI), tone); k.beam('wood', [0, (up ? -1 : 1) * L * .15, -L * .38], [0, (up ? -1 : 1) * L * .15, L * .38], .12, .16, DARK); if (up) { for (let i = -1; i <= 1; i++) k.box('wood', L * .34, .06, .28, mat4(0, -.06 * L * .15, i * L * .2), PALE); } else k.add('snow', snowSlab(L * .16, L * .62, .16, seed, 5, 9), mat4(0, L * .147, 0)); }); }
 const lamp = (k, W, x, z, y, h = 2.7, arm = 1) => { k.at(mat4(x, y, z), k => { k.box('wood', .17, h, .17, mat4(0, h / 2, 0), DARK); k.beam('wood', [0, h - .15, 0], [.62 * arm, h - .05, 0], .10, .10, DARK); k.beam('iron', [0, h - .7, 0], [.42 * arm, h - .12, 0], .05, .05, '#777'); lantern(k, .56 * arm, h - .42, 0); k.add('snow', snowCapGeo(.17), mat4(0, h - .01, 0)); }); W.lamps.push({ x: x + .56 * arm, y: y + h - .3, z, i: 13 }); W.col.circle(x, z, .16); W.halo.push([x + .56 * arm, y + h - .42, z, .9]); };
-const lantern = (k, x, y, z, s = 1) => k.at(mat4(x, y, z, 0, 0, 0, s), k => { k.box('glow', .15, .2, .15, null, '#ffcf86'); for (const a of [-1, 1]) for (const b of [-1, 1]) k.box('iron', .025, .28, .025, mat4(a * .1, 0, b * .1), '#555'); k.box('iron', .25, .03, .25, mat4(0, .14, 0), '#666'); k.box('iron', .25, .03, .25, mat4(0, -.14, 0), '#666'); k.add('iron', new THREE.ConeGeometry(.17, .13, 4).rotateY(Math.PI / 4), mat4(0, .22, 0), '#666'); });
+import {lantern} from './house.js';
 export const flagGeo = (w = .9, h = .5) => { const g = new THREE.PlaneGeometry(w, h, 8, 3); g.translate(w / 2, 0, 0); return g; };
 export function flagMat(noise, U, col = '#b3232b') { const m = new THREE.MeshStandardMaterial({ color: col, roughness: .9, side: THREE.DoubleSide }); m.onBeforeCompile = s => { s.uniforms.uT = U.uT; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uT;').replace('#include <begin_vertex>', '#include <begin_vertex>\nfloat fx=max(position.x,0.); vec3 wo=modelMatrix[3].xyz; float ph=uT*7.+wo.x+wo.z; transformed.z+=sin(fx*6.-ph)*.12*fx; transformed.y+=sin(fx*4.-ph*.8)*.05*fx-fx*fx*.16;'); }; return m; }
 // 不能放碰撞的地方：路中間、要互動和重生的位置
@@ -126,7 +127,7 @@ export function buildTown(W) {
   for (const [a, b] of [[[-11.5, 6.6, 113.4], [11.6, 6.6, 113.2]], [[-14, 6.2, 172], [14, 6.2, 172]], [[-32, 7, 132.8], [-32, 7, 150]], [[33, 7, 131.8], [33, 7, 150]], [[-28.5, 6.4, 151], [-14, 6.2, 172]], [[28.5, 6.4, 151], [14, 6.2, 172]]]) for (let i = 0; i < 22; i++) { const t = i / 22, x = lerp(a[0], b[0], t), z = lerp(a[2], b[2], t), y = gy(x, z) + a[1] - Math.sin(t * Math.PI) * 1.3; { const u = (i + 1) / 22, X = lerp(a[0], b[0], u), Z = lerp(a[2], b[2], u); k.beam('cloth', [x, y, z], [X, gy(X, Z) + a[1] - Math.sin(u * Math.PI) * 1.3, Z], .012, .012, '#d8cfba', 4); } if (!i) continue; flags.push({x,y,z,yaw:Math.atan2(a[2]-b[2], b[0]-a[0]),color:['#a3262a','#e0d8c4','#2f6d77','#d0a04a'][i%4]}); }
   W.relayScene = buildRelay(W,k,flags); flush(); pennants(W,flags);
   flush(); camp(k, W); flush(); bay(k, W); flush(); column(k, W);
-  flush(); settlements(W,k,flush); rim(W); contact(W); W.smokeAt = k.smoke; PR.solids(W.col, W.clear = clearOf(W)); PR.build(W.g, { cell: W.q.low ? 64 : 40 }); buildWild(W, lamp); W.g.add(flames(W.fires, W.noise, W.su.uT));
+  flush(); settlements(W,k,flush); buildHamlets(W,k,flush); rim(W); contact(W); W.smokeAt = k.smoke; PR.solids(W.col, W.clear = clearOf(W)); PR.build(W.g, { cell: W.q.low ? 64 : 40 }); buildWild(W, lamp); W.g.add(flames(W.fires, W.noise, W.su.uT));
   // 轉移門水膜
   W.gateU = { uT: W.su.uT, uC: { value: new THREE.Color('#6fc4ff') }, uA: { value: .55 } }; const mem = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 6), gateFilm(W.gateU)); mem.position.set(0, W.gate.y + 3.0, 140); W.g.add(mem);
   halos(W); smoke(W);

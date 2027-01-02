@@ -25,8 +25,9 @@ export function camera(g,t){
   const k=smooth(start,end,t),lerp=j=>from[j]+(to[j]-from[j])*k;
   const yaw=Math.atan2(20,29)*smooth(22.82,24.49,t);
   const a=yaw+(calm?(from[0]+to[0])*.5:lerp(0));
-  const d=lerp(1)*Math.min(1.32,Math.max(1,.69/c.aspect));
-  const y=lerp(2),h=lerp(3),f=lerp(4);
+  const framing=1+.23*(1-smooth(29.5,33.52,t));
+  const d=lerp(1)*framing*Math.min(1.32,Math.max(1,.69/c.aspect));
+  const y=lerp(2)*framing,h=lerp(3)*framing,f=lerp(4)*framing;
   const drift=1-.31*smooth(32.25,35,t);
   const x=b.p.x*drift+Math.sin(yaw)*f,z=b.p.z*drift+Math.cos(yaw)*f;
   const j=calm?0:Math.max(0,...[4.33,7.7,13.85,16.42,21.85,25.87,31.3].map(s=>t<s?0:Math.exp(-8*(t-s))));

@@ -79,27 +79,40 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
 .resting #sao-seo-backlink:not(:focus-visible) { opacity: 0 !important; pointer-events: none; }
 #sao-seo-backlink:focus-visible { transition-duration: .15s; }
 .still #hud, .still #rest, .still #speech, .still #tag, .still #sao-seo-backlink { transition-duration: .01s; }
-/* On a small screen, while someone speaks, their words take the bottom line, clear of the controls list. */
+/* A notice that comes while Wren's questions are open goes above them. */
+body:has(#questions:not([hidden])) #words { bottom: calc(var(--foot) + 262px); }
+/* On a small screen, while someone speaks, their words take the bottom line, and a button goes above them (--words: how tall
+   they are, from speech.js). Whatever you are asking, hearing or writing goes before the controls list. */
 @media (max-width: 640px), (max-height: 520px) {
   .talking #building { visibility: hidden; }
   .talking #words { bottom: max(var(--foot), env(safe-area-inset-bottom)); }
+  .talking .act { bottom: calc(max(var(--foot), env(safe-area-inset-bottom)) + var(--words, 110px) + 10px); }
+  .talking #controls, .naming #controls, body:has(#questions:not([hidden])) #controls { visibility: hidden; }
 }
-/* A phone held sideways is too low for everything at once: the controls list goes before the line at the bottom,
-   and whatever you are saying or hearing goes before the list. The questions stand two by two, below the title. */
-@media (max-height: 520px) {
-  #controls:not([hidden]) ~ #building, .talking #controls { visibility: hidden; }
-  body:has(#questions:not([hidden])) #controls { visibility: hidden; }
-  body:has(#controls:not([hidden])) .act { left: 38%; } /* clear of the list */
+/* A phone held sideways, or a page zoomed in, is too low for everything at once: the controls list goes before the line at
+   the bottom. The questions stand two by two, below the title. */
+@media (max-height: 520px) and (min-width: 481px) {
+  .sign { max-width: 48vw; }
+  .sign h1 { font-size: 17px; }
+  #controls { font-size: 14px; gap: 3px 14px; padding: 10px 14px; max-width: 54vw; }
+  #controls:not([hidden]) ~ #building { visibility: hidden; }
+  body:has(#questions:not([hidden])) #words { visibility: hidden; }
   #questions { grid-template-columns: auto auto; }
-  /* With the keyboard up, only a strip along the top is left to see: everything for the name goes into one row there. */
+  #speech { font-size: 18px; padding: 5px 18px 8px; }
+}
+@media (max-height: 520px) and (min-width: 641px) { /* clear of the list */
+  body:not(.talking, :has(#questions:not([hidden]))):has(#controls:not([hidden])) :is(.act, #words) { left: 22%; max-width: 40vw; }
+}
+/* With the keyboard up, only a strip along the top is left to see: everything for the name goes into one row there. */
+@media (max-height: 520px) and (min-width: 530px) {
   .touch #naming { top: 0; grid-template-columns: auto minmax(150px, 1fr) auto; align-items: start; width: max-content; max-width: calc(100vw - 2 * max(20px, env(safe-area-inset-left), env(safe-area-inset-right))); padding: 0 12px 4px; border-top: 0; border-radius: 0 0 8px 8px; }
   .touch #naming label { line-height: 25px; }
   .touch #naming input { height: 26px; min-height: 0; padding: 0 10px; font-size: 17px; }
   .touch #naming div { flex-wrap: nowrap; }
   .touch #naming button { white-space: nowrap; padding-top: 2px; align-items: flex-start; line-height: 20px; padding-bottom: 20px; }
-  #speech { font-size: 18px; padding: 5px 18px 8px; }
 }
-@media (max-width: 640px) {
+/* Upright: the buttons and the list stand below the title. */
+@media (max-width: 480px), (max-width: 640px) and (min-height: 521px) {
   .sign { max-width: 100%; }
   .sign h1 { font-size: 18px; }
   .buttons, #controls { position: static; margin-top: 8px; }
@@ -108,4 +121,28 @@ button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
   .act, #questions { bottom: calc(max(var(--foot), env(safe-area-inset-bottom)) + 58px); }
   body:not(.talking) #words { bottom: calc(var(--foot) + 112px); }
   #speech { font-size: 19px; padding: 8px 16px 10px; }
+}
+/* Smaller still: one thing at a time. */
+@media (max-width: 640px) and (max-height: 660px) {
+  #controls:not([hidden]) ~ #building { visibility: hidden; }
+  body:has(.act:not([hidden]), #note:not([hidden])) #controls { visibility: hidden; }
+}
+@media (max-width: 360px) {
+  body:has(.act:not([hidden]), #questions:not([hidden])) #building { visibility: hidden; }
+  body:has(#questions:not([hidden])) #words { visibility: hidden; }
+}
+@media (max-width: 640px) and (max-height: 520px) {
+  #building { visibility: hidden; }
+  body:not(.touch) #naming { bottom: var(--foot); gap: 6px; padding: 8px 14px 10px; }
+}
+@media (min-width: 481px) and (max-width: 640px) and (max-height: 520px) {
+  .sign { padding: 7px 12px; max-width: 42vw; }
+  .sign h1 { font-size: 15px; }
+  #controls { max-width: 50vw; }
+  .buttons { gap: 6px; }
+  .buttons button { font-size: 14px; padding: 6px 10px; }
+}
+@media (max-width: 480px) and (max-height: 520px) {
+  #controls { font-size: 13px; gap: 1px 12px; padding: 7px 12px; }
+  #questions { bottom: calc(var(--foot) + 46px); }
 }

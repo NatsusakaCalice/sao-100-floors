@@ -107,7 +107,7 @@ export function createFlockDay({ flock, solid, tree }) {
       const turning = b.lying > .01 ? (b.pace = 0) : face(b, b.bed.facing, dt); b.left -= dt; b.act = 'beside';
       // First it looks at you. Then it lies down, chews, and glances up now and then.
       b.liesDown = turning < .15 && (b.liesDown || b.left < 0); if (b.left < -14 - 9 * b.seed) b.left = 3.5; b.watching = b.left > 0 ? you : null; b.wants = b.left > 0 ? 'look' : 'stand';
-      stands = sat ? 0 : stands + dt; if (stands > 9) { b.role = 'tree'; b.watching = null; life.begin(b, 'look', 2.5); }
+      stands = sat && hypot(you.x - b.bed.x, you.z - b.bed.z) < 4.5 ? 0 : stands + dt; /* you may have sat down somewhere else */ if (stands > 9) { b.role = 'tree'; b.watching = null; life.begin(b, 'look', 2.5); }
     }
   }
 

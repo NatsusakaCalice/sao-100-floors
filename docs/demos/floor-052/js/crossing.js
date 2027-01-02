@@ -1,3 +1,4 @@
+import {stationFace,stationDetail} from './station-face.js';
 import {gardenMark,observe} from './nature.js';
 import {openMarket,updateMarket,passers} from './market.js';
 import {workshops,welcome,strideTime,showCraft} from './hosts.js';
@@ -80,7 +81,7 @@ export class Crossing{
     h=this.people[m.n]=new Human(g.A.glb[k],{style:k});g.scene.add(h.root);
     h.floorAt=(x,z)=>g.env.floorY(x,z)
    }
-   if(m.n===7){this.hosts[variant]=h;this.people[7]=h}
+   if(m.n===7){this.hosts[variant]=h;this.people[7]=h;stationFace(h,i,2)}
    h.stop();h.talk=0;h.tw=0;h.look=0;m.elapsed=0;m.met=false;
    if(m.job&&!m.block)m.z=errands(m.n,m.phase).z;
    h.root.position.set(m.x,g.env.floorY(m.x,m.z),m.z);h.root.rotation.y=Math.atan2(-m.x,122-m.z);h.resetStride();h.root.visible=true;if(!m.block){
@@ -370,6 +371,8 @@ export class Crossing{
     const greet=welcome(m,d,W.night>.45,dt);
     if(greet&&!h.act)h.play(greet,.93+.035*m.n)
    }
+   if(h.stationProfile!=null)stationDetail(h,d,g.q.low,talking);else h.y.lod(d>(g.q.low?5.5:13));
+   h.y.cast(!g.q.low&&d<15);
    const elapsed=strideTime(m,d,dt,g.q.low,pose?.speed||0);
    if(!elapsed)continue;
    const a=g.cut?.craft&&m.n===7?-.59:talking?Math.atan2(P.x-m.x,P.z-m.z):pose?.yaw??(d<4.5?Math.atan2(P.x-m.x,P.z-m.z):Math.atan2(-m.x,122-m.z));

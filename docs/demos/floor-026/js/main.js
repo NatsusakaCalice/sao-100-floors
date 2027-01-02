@@ -87,7 +87,8 @@ async function start() {
   // The start screen runs while the hill is being made.
   const signedIn = testing ? Promise.resolve() : launchLinkStartLogin({ floorNumber: 26, floorTitle: say('name'), allowCustomId: true, muted: true });
   if (!testing && onTouch()) keepKeyboardShut();
-  await new Promise(r => setTimeout(r, testing ? 0 : 560)); // let it cover the page before the heavy work starts
+  // Let it cover the page before the heavy work starts, or it would stand still half way and the page would show through.
+  const cover = document.querySelector('.sao-ls-overlay'); for (let i = 0; !testing && i < 40 && (i < 9 || (cover?.isConnected && getComputedStyle(cover).opacity < .99)); i++) await new Promise(r => setTimeout(r, 60));
   // Checking pictures writes nothing down (?save=1 does), and starting beside the lost lamb is as if you had never brought it back.
   const keep = createKeep({ readOnly: testing && !query.has('save'), blind: ['lamb', 'back'].includes(query.get('at')), onTrouble: () => note('notKept') }), remembered = keep.load();
   const starData = loadSkyData(), avatarLoad = loadKiritoAvatar({ offhandPreset: null });
@@ -114,7 +115,7 @@ async function start() {
   const crowd = createTownsfolk({ scene, camera, solid, day }).catch(error => { console.error('The townspeople did not load', error); return null; });
   if (query.get('at') === 'tree') player.place(.3, 9, Math.PI); // for checking: start beside the trunk, or half way up the south path
   if (query.get('at') === 'path') player.place(ON_THE_PATH[0], -ON_THE_PATH[1], Math.PI);
-  const rest = createRest({ player, tree, canvas, hud: $('hud'), button: $('rest') }), carry = createCarry({ lamb, player, tree, canvas, button: $('lift'), giving: $('give'), quest: () => quest }), escape = createEscape({ player, canvas, button: $('climb'), busy: () => carry.shown });
+  const rest = createRest({ player, tree, canvas, hud: $('hud'), button: $('rest') }), carry = createCarry({ lamb, player, tree, canvas, button: $('lift'), giving: $('give'), quest: () => quest }), escape = createEscape({ player, canvas, button: $('climb'), busy: () => carry.shown || !!naming?.shown });
   const avatar = await avatarLoad;
   if (avatar) player.wear(avatar);
   const scout = await someone, shepherd = await people, townsfolk = await crowd; if (scout) chat = createChat({ scout, player, canvas, speech, button: $('talk'), list: $('questions') }); if (shepherd) { pull = createPull({ shepherd, player, canvas, button: $('pull') }); talk = createTalk({ shepherd, player, rest, day, canvas, surface: sound.surface, button: $('ask'), pull, taken: () => !!naming?.shown }); }
@@ -127,7 +128,8 @@ async function start() {
   if (query.get('at') === 'wren') scout?.visit(player); // for checking: start in front of the bench by the inn
   await starData.catch(error => console.warn('Star data did not load', error));
 
-  const resize = () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+  let soft = 1; // how much softer the picture is for now, on a computer that can't keep up
+  const resize = () => { renderer.setPixelRatio(sharpness() * soft); renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
   addEventListener('resize', resize); resize();
   sky.setEnvironment(true);
   await sky.precompile({ renderTarget: post.target });
@@ -159,11 +161,11 @@ async function start() {
     if (here !== place) { place = here; $('place').dataset.say = here; $('place').textContent = say(here); }
   }
   // When a computer can't keep up, the picture gets a little softer until it can.
-  const dynres = createDynres({ on: enabled(query.get('dynres')), high: 21, apply: scale => renderer.setPixelRatio(sharpness() * scale) });
+  const dynres = createDynres({ on: enabled(query.get('dynres')), high: 21, apply: scale => { soft = scale; renderer.setPixelRatio(sharpness() * soft); } });
   document.addEventListener('visibilitychange', () => dynres.reset(performance.now()));
   function frame(now) {
     const dt = Math.min(.05, (now - before) / 1000); dynres.sample(now, now - before); before = now;
-    step(dt);
+    step(dt); if (document.activeElement === document.body && document.hasFocus() && !failed()) canvas.focus({ preventScroll: true }); // a button that had the focus has gone
     requestAnimationFrame(frame);
   }
   // For the shared picture checks (docs/shared/acceptance), which send one view. Two points work too. setView() gives the camera back.
