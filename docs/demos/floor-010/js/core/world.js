@@ -224,19 +224,25 @@ function leafCardTexture(snow) {
   const colors = snow
     ? ['#7f9d86', '#6b8c74', '#9bb5a4', '#d7e4dc']
     : ['#2f6a30', '#3f7a38', '#4f8d42', '#245828', '#6aa354'];
-  for (let i = 0; i < 78; i++) {
-    const x = 10 + (i * 29) % 236;
-    const y = 8 + (i * 47) % 236;
-    g.save();
-    g.translate(x, y);
-    g.rotate((i * 0.53) % Math.PI);
-    g.fillStyle = colors[i % colors.length];
-    g.beginPath();
-    g.moveTo(0, -16 - (i % 6));
-    g.quadraticCurveTo(5 + (i % 3), 0, 0, 18 + (i % 5));
-    g.quadraticCurveTo(-5 - (i % 3), 0, 0, -16 - (i % 6));
-    g.fill();
-    g.restore();
+  // 竹葉卡改為濃密葉叢：大量細長竹葉交疊鋪滿卡面，覆蓋率高，平視時葉叢飽滿不透空。
+  for (let i = 0; i < 420; i++) {
+    const cx = (i * 97.3) % 256;
+    const cy = (i * 41.7 + (i % 7) * 13) % 256;
+    const ang = (i * 2.39996) % (Math.PI * 2);
+    const len = 26 + (i % 5) * 4;
+    const wid = 4.2 + (i % 3) * 0.9;
+    for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) {
+      g.save();
+      g.translate(cx + ox, cy + oy);
+      g.rotate(ang);
+      g.fillStyle = colors[i % colors.length];
+      g.beginPath();
+      g.moveTo(0, len * 0.5);
+      g.quadraticCurveTo(wid, 0, 0, -len * 0.5);
+      g.quadraticCurveTo(-wid, 0, 0, len * 0.5);
+      g.fill();
+      g.restore();
+    }
   }
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -448,23 +454,26 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
   // 演武場外圍另以多圈連續環帶補滿道場後方與兩側，避免一撮一撮與禿塊。
   // 株高、粗細、朝向、傾斜（約 2°–6°）與色調逐株變化。竹幹一律三稜柱（每株 6 面）以換取更多株數。
   const rand = seededRandom(10010);
-  const culmSides = 3;
-  const culmGeo = new THREE.CylinderGeometry(0.11, 0.14, 11.5, culmSides, 1, true);
-  culmGeo.translate(0, 5.75, 0);
-  const culmMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: bambooCulmTexture(), roughness: 0.62 });
+  // 竹幹改為兩片交叉直立面（每株 4 面，原本三稜柱 6 面），省下的面數用來補中層竹葉與可見區竹幹。
+  const culmWidth = 0.27;
+  const culmQuadA = new THREE.PlaneGeometry(culmWidth, 11.5);
+  culmQuadA.translate(0, 5.75, 0);
+  const culmQuadB = culmQuadA.clone();
+  culmQuadB.rotateY(Math.PI / 2);
+  const culmGeo = mergeGeometries([culmQuadA, culmQuadB], false);
+  culmQuadA.dispose();
+  culmQuadB.dispose();
+  const culmMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: bambooCulmTexture(), roughness: 0.62, side: THREE.DoubleSide });
 
-  const leafPlaneA = new THREE.PlaneGeometry(3.4, 2.0);
+  // 竹葉叢：一片高大的交叉葉卡，從低層（約 2 m）一路覆蓋到上層樹冠（約 9–10 m），
+  // 交叉面讓任何視角都看得到葉面；每株 4 面，因此幾乎每株都能帶葉叢。
+  const leafTallA = new THREE.PlaneGeometry(4.6, 7.4);
   let leafGeo;
-  if (isPhone) {
-    // 手機用單片葉卡（每片 2 面），把面數留給更多竹幹
-    leafGeo = leafPlaneA;
-  } else {
-    const leafPlaneB = new THREE.PlaneGeometry(3.4, 2.0);
-    leafPlaneB.rotateY(Math.PI * 0.5);
-    leafGeo = mergeGeometries([leafPlaneA, leafPlaneB], false);
-    leafPlaneA.dispose();
-    leafPlaneB.dispose();
-  }
+  const leafTallB = new THREE.PlaneGeometry(4.6, 7.4);
+  leafTallB.rotateY(Math.PI / 2);
+  leafGeo = mergeGeometries([leafTallA, leafTallB], false);
+  leafTallA.dispose();
+  leafTallB.dispose();
   const leafMat = new THREE.MeshStandardMaterial({
     color: snow ? 0xd7e6dc : 0xffffff,
     map: leafCardTexture(snow),
@@ -478,6 +487,9 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
   // NPC 站位，周圍留空避免竹子擋住人物
   const NPC_SPOTS = [[18, 36], [-15, 35], [-24, 31], [7, 31], [34, -30], [1.5, 24], [-32, 12], [-20, -4]];
   const stalkOk = (x, z) => {
+    if (z > (isPhone ? 46.5 : 54.6)) return false;
+    if (isPhone && z > 29 && Math.abs(x) > 35.2) return false;  // 手機橫向視野外的兩側後緣
+                                 // 竹取町鏡頭後方（驗收與前進視角看不到），省下的面數移到可見竹林
     if (Math.abs(x) < 6.2 && z > -52) return false;            // 中央主幹道、鳥居參道與城鎮廣場
     if (Math.hypot(x, z + 72) < 22.2) return false;             // 演武場圓庭（可走半徑 21 m，外緣留一圈）
     if (z > -57 && z < -50 && Math.abs(x) < 9) return false;    // 演武場入口
@@ -487,22 +499,22 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
 
   const stalks = [];
   const leaves = [];
-  const leafEvery = isPhone ? 3 : 2;
+  const leafEvery = isPhone ? 2 : 3;
   let stalkIndex = 0;
   const placed = [];
   const minSep = isPhone ? 1.9 : 1.25;
-  const addStalk = (x, z) => {
+  const addStalk = (x, z, sep = minSep) => {
     if (!stalkOk(x, z)) return false;
     for (let i = 0; i < placed.length; i++) {
       const dx = placed[i][0] - x, dz = placed[i][1] - z;
-      if (dx * dx + dz * dz < minSep * minSep) return false;
+      if (dx * dx + dz * dz < sep * sep) return false;
     }
     placed.push([x, z]);
     const roll = rand();
     const backdrop = z < -89 && Math.hypot(x, z + 72) > 22.2;
     let hScale = roll < 0.18 ? 0.42 + rand() * 0.2 : roll < 0.5 ? 0.68 + rand() * 0.22 : 0.95 + rand() * 0.42;
     if (backdrop) hScale = 1.08 + rand() * 0.28;
-    const thick = (0.7 + rand() * 0.65) * (isPhone ? 1.55 : 1);
+    const thick = (0.95 + rand() * 0.6) * (isPhone ? 1.5 : 1.22);
     const lean = (2 + rand() * 4) * Math.PI / 180;
     const leanDir = rand() * Math.PI * 2;
     stalks.push({
@@ -512,8 +524,10 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
       tiltZ: -Math.cos(leanDir) * lean,
       tone: rand(),
     });
-    if ((backdrop || hScale > 0.6) && (backdrop || stalkIndex % leafEvery === 0)) {
-      leaves.push({ x, z, y: 11.5 * hScale * (0.7 + rand() * 0.12), yaw: rand() * Math.PI, s: (0.7 + rand() * 0.55) * (0.8 + hScale * 0.25) * (isPhone ? 1.45 : 1) });
+    if (backdrop || hScale > 0.5 || stalkIndex % leafEvery !== 1) {
+      // 葉叢中心約 5.6 m，交叉葉卡向下延伸到約 2 m、向上到約 9–10 m
+      const baseY = 5.4 + rand() * 0.5;
+      leaves.push({ x, z, y: baseY, vy: Math.max(0.7, Math.min(1.12, hScale)), yaw: rand() * Math.PI, s: (0.9 + rand() * 0.3) * (isPhone ? 1.2 : 1) });
     }
     stalkIndex++;
     return true;
@@ -554,6 +568,26 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
     }
   }
 
+  // 桌機把省下的面數補回玩家可見的竹林帶：竹取町與鳥居參道兩側、演武場外圈、道場正後方。
+  // 仍用交錯網格加小抖動，保持平均連續，不聚團。
+  if (!isPhone) {
+    const fill = 3.7;
+    let fillRow = 0;
+    for (let z = -95.4; z <= 46.2; z += fill * 0.866) {
+      const xOff = (fillRow % 2) * fill * 0.5;
+      for (let x = -33 + xOff; x <= 33; x += fill) {
+        const xx = x + (rand() - 0.5) * fill * 0.36;
+        const zz = z + (rand() - 0.5) * fill * 0.36;
+        const ax = Math.abs(xx);
+        const corridor = zz > -50 && zz <= 46.2 && ax >= 7.4 && ax <= 31;
+        const ring = zz <= -50 && Math.hypot(xx, zz + 72) >= 22.8 && Math.hypot(xx, zz + 72) <= 35;
+        const back = zz < -90.2 && ax < 21;
+        if (corridor || ring || back) addStalk(xx, zz, 1.7);
+      }
+      fillRow++;
+    }
+  }
+
   const culmInst = new THREE.InstancedMesh(culmGeo, culmMat, Math.max(1, stalks.length));
   culmInst.name = 'bamboo-culms';
   culmInst.castShadow = !isPhone;
@@ -579,7 +613,7 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
   leaves.forEach((lf, i) => {
     dummy.position.set(lf.x, lf.y, lf.z);
     dummy.rotation.set(0, lf.yaw, 0);
-    dummy.scale.set(lf.s, lf.s, lf.s);
+    dummy.scale.set(lf.s, lf.s * lf.vy, lf.s);
     dummy.updateMatrix();
     leafInst.setMatrixAt(i, dummy.matrix);
   });
