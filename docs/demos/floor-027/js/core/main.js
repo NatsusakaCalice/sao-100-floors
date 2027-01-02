@@ -751,7 +751,8 @@ function simplifyTemplateForPhone(root, targetTris) {
   });
 
   // ---------- aincrad-ui menu ----------
-  const prefs = { quality: 'auto', show: false, skip: false, quiet: false, radar: true, muted: false, effects: 70, ambient: 50, snow: SNOW_DEFAULT };
+  const audioPrefs = audio.getPreferences();
+  const prefs = { quality: 'auto', show: false, skip: false, quiet: false, radar: true, muted: audioPrefs.muted, effects: Math.round(audioPrefs.effects * 100), ambient: Math.round(audioPrefs.ambient * 100), snow: SNOW_DEFAULT };
   const dialog = $('menu');
   const menu = createMenu(dialog, { settings: ['設定', 'SYSTEM'], progress: ['進度', 'PROGRESS'] }, '27');
   // S54: two interface skins, remembered per floor (aincrad-ui.skin.v1.027). Snowfield accent for white, ice blue for holo.
@@ -1010,8 +1011,9 @@ function simplifyTemplateForPhone(root, targetTris) {
     useSharedNpcModels: true,
     isMobile,
     savedContent: store.savedContent,
-    onEvent: type => {
+    onEvent: (type, detail) => {
       if (String(type).startsWith('quest:')) scheduleQuestSave();
+      else audio.handleEvent(type, detail);
     },
     applyAtmosphere: false,
     events: {
@@ -1609,6 +1611,14 @@ function simplifyTemplateForPhone(root, targetTris) {
     birds.update(now * 0.001);
     nearWeather.update(dt);
     audio.updateListener(camera);
+    audio.update(dt, {
+      position: player.pos, zone: state.zone, speed: player.speed,
+      breath: contentCtl?.breath ?? { phase: phaseAt().id, phaseProgress: ((((state.breathTime % state.cycle) + state.cycle) % state.cycle) % (state.cycle / 4)) / (state.cycle / 4), period: state.cycle },
+      paused: frozen, dodging: player.dodge > 0,
+      boss: contentCtl?.boss
+        ? { active: contentCtl.boss.active && contentCtl.boss.hp > 0 && !['dying', 'shatter', 'settlement', 'shadow', 'done'].includes(contentCtl.boss.state), phase: contentCtl.boss.phase }
+        : { active: state.bossOn && !state.ended, phase: state.bossHp / state.bossMax > 0.7 ? 1 : state.bossHp / state.bossMax > 0.4 ? 2 : 3 },
+    });
 
     // teleport ring animations
     for (let i = teleportRings.length - 1; i >= 0; i--) {
