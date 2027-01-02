@@ -15,6 +15,7 @@ import { createInputController } from './input.js';
 import { mountContent } from './contentBridge.js';
 import { createFloor10BossBar } from './boss-bar.js';
 import { createBossStrikeFx } from '../visuals/boss-strike-fx.js';
+import { createBambooAtmosphere } from '../visuals/bamboo-atmosphere.js';
 
 const params = new URLSearchParams(location.search);
 const isPhone = params.get('quality') === 'phone' ||
@@ -81,6 +82,7 @@ const visuals = initFloor10Visuals({
 
 // 4. 世界場景（InstancedMesh + 靜態幾何合併）與燈籠光源池註冊
 const world = buildWorld(scene, visuals.materials, { isPhone, snow: snowOn });
+const bambooAtmosphere = createBambooAtmosphere({ scene, camera, world, isPhone, snow: snowOn });
 visuals.materials?.setLanternAnchors?.(world.lanternAnchors);
 visuals.materials?.setSheenLamps?.(world.lanternAnchors);
 
@@ -346,6 +348,7 @@ function loop(now) {
   });
   bossBar.update();
   bossStrikeFx.update(dt, player.state);
+  bambooAtmosphere.update(dt, paused);
 
   renderer.info.reset();
   lighting.render();
