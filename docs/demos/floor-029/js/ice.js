@@ -9,7 +9,7 @@ export class IceField {
     const n = res * res; this.base = new Float32Array(n); this.mod = new Float32Array(n); this.perm = new Float32Array(n); this.data = new Uint8Array(n * 4);
     for (let j = 0; j < res; j++) for (let i = 0; i < res; i++) { const x = ox + (i + .5) / res * size, z = oz + (j + .5) / res * size, [t, s] = fn(x, z), k = j * res + i; this.base[k] = t; this.data[k * 4 + 1] = clamp(s) * 255; this.data[k * 4 + 3] = 255; }
     this.tex = new THREE.DataTexture(this.data, res, res, THREE.RGBAFormat); this.tex.magFilter = this.tex.minFilter = THREE.LinearFilter; this.bake(0, 0, res - 1, res - 1);
-    this.holes = []; this.dirty = null; this.acc = 0; this.u = { uIce: { value: this.tex }, uIceB: { value: new THREE.Vector3(ox, oz, size) }, uMelt: { value: 0 }, uHoles: { value: Array.from({ length: MAXH }, () => new THREE.Vector4(0, 0, 0, 0)) } };
+    this.holes = []; this.dirty = null; this.acc = 0; this.u = { uIce: { value: this.tex }, uIceB: { value: new THREE.Vector3(ox, oz, size) }, uIceO: { value: new THREE.Vector2() }, uMelt: { value: 0 }, uHoles: { value: Array.from({ length: MAXH }, () => new THREE.Vector4(0, 0, 0, 0)) } };
   }
   bake(x0, y0, x1, y1) { const r = this.res; for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) { const k = j * r + i; this.data[k * 4] = clamp(this.base[k] + this.mod[k] + this.perm[k]) * 255; } this.tex.needsUpdate = true; }
   at(x, z) {
@@ -38,9 +38,9 @@ export function iceMaterial(field, noiseTex, { clip = 0 } = {}) {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       #define DRIFTK ${clip ? '.0' : '1.'}
       vec4 iceHash(vec2 p){ vec4 q=fract(vec4(p.xyx,p.y)*vec4(.1031,.1030,.0973,.1099)); q+=dot(q,q.wzxy+33.33); return fract((q.xxyz+q.yzzw)*q.zywx); }
-      varying vec3 vW; uniform sampler2D uIce,uN; uniform vec3 uIceB; uniform float uMelt,uT; uniform sampler2D tMir; uniform mat4 uMirM; uniform float uMirK; uniform vec3 uGlintD,uGlintC; uniform vec4 uHoles[${MAXH}]; float gR,gW,gMir; vec2 gN;`)
+      varying vec3 vW; uniform sampler2D uIce,uN; uniform vec3 uIceB; uniform vec2 uIceO; uniform float uMelt,uT; uniform sampler2D tMir; uniform mat4 uMirM; uniform float uMirK; uniform vec3 uGlintD,uGlintC; uniform vec4 uHoles[${MAXH}]; float gR,gW,gMir; vec2 gN;`)
       .replace('#include <map_fragment>', `
-      vec2 w=vW.xz; vec4 I=texture2D(uIce,(w-uIceB.xy)/uIceB.z); vec4 n1=texture2D(uN,w*.021),n2=texture2D(uN,w*.093+.3),n3=texture2D(uN,w*.6);
+      vec2 w=vW.xz-uIceO; vec4 I=texture2D(uIce,(w-uIceB.xy)/uIceB.z); vec4 n1=texture2D(uN,w*.021),n2=texture2D(uN,w*.093+.3),n3=texture2D(uN,w*.6);
       float th=I.r-uMelt*.13+(n2.r-.5)*.07+(n1.a-.5)*.05;
       vec3 V=normalize(cameraPosition-vW); vec2 px=V.xz/max(V.y,.22);
       float c1=1.-texture2D(uN,w*.034).g, c2=1.-texture2D(uN,(w-px*.35)*.071+.4).g, c3=1.-texture2D(uN,(w-px*1.1)*.018+.7).g;

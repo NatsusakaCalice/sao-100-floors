@@ -26,7 +26,9 @@ export class Kit {
   cyl(bk, r0, r1, h, m, col, seg = 8, open = false) { return this.add(bk, new THREE.CylinderGeometry(r1, r0, h, seg, 1, open), m, col); }
   // 兩點間的梁（方）或管（圓）
   beam(bk, a, b, w, d, col, round = 0) { const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), L = A.distanceTo(B), q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize()); const m = new THREE.Matrix4().compose(A.add(B).multiplyScalar(.5), q, new THREE.Vector3(1, 1, 1)); return round ? this.add(bk, new THREE.CylinderGeometry(w, w, L, round), m, col) : this.add(bk, new THREE.BoxGeometry(w, L, d), m, col); }
-  build(mats, { cast = true, receive = true, still = false } = {}) { const g = new THREE.Group(); g.userData.still = still; for (const [k, l0] of Object.entries(this.b)) { const { list: l, parts } = still ? byCell(l0) : { list: l0 }; const me = new THREE.Mesh(mergeGeometries(l), mats[k]); me.geometry.userData.parts = parts; me.castShadow = cast && k !== 'glass' && k !== 'glow'; me.receiveShadow = receive; me.name = k; g.add(me); l.forEach(q => q.dispose()); } this.b = {}; return g; }
+  build(mats, o) { const s = this.steps(mats, o); let r; while (!(r = s.next()).done); return r.value; }
+  // 一次併一種材質，走路時背景搭場景用
+  *steps(mats, { cast = true, receive = true, still = false } = {}) { const g = new THREE.Group(); g.userData.still = still; for (const [k, l0] of Object.entries(this.b)) { yield; const { list: l, parts } = still ? byCell(l0) : { list: l0 }; const me = new THREE.Mesh(mergeGeometries(l), mats[k]); me.geometry.userData.parts = parts; me.castShadow = cast && k !== 'glass' && k !== 'glow'; me.receiveShadow = receive; me.name = k; g.add(me); l.forEach(q => q.dispose()); } this.b = {}; return g; }
 }
 // 手機級別：積雪這類細分面數打折
 export const detail = { k: 1 };
