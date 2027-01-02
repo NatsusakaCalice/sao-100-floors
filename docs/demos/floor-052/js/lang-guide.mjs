@@ -1,17 +1,18 @@
 import {createI18n} from '../../../shared/i18n/i18n.mjs';
 import {COMMON_LOCALES,COMMON_BUNDLES} from '../../../shared/i18n/common.mjs';
 import {terms} from './lang-terms.mjs';
+import {sourceBundles} from './lang-dictionary.js';
 
 const locales=Object.keys(COMMON_LOCALES);
 const labels={
- 'zh-Hant':['八驛詞典','搜尋三語名稱','八驛','全塔用語','沒有符合的詞條'],
- en:['Waystation glossary','Search in any language','Waystations','Tower terms','No matches'],
- ja:['八駅の辞典','三言語で検索','八駅','共通用語','該当する項目がありません']
+ 'zh-Hant':['遊戲詞典','搜尋三語名稱','樓層詞條','全塔用語','沒有符合的詞條','缺譯'],
+ en:['Game dictionary','Search in any language','Floor terms','Tower terms','No matches','Untranslated'],
+ ja:['ゲーム辞典','三言語で検索','フロア用語','共通用語','該当する項目がありません','未翻訳']
 };
-export const bundles=Object.fromEntries(locales.map(k=>[k,{...COMMON_BUNDLES[k],...terms[k]}]));
-const groups=[Object.keys(terms.en),['canon.term.safe-zone','canon.term.teleport-gate','common.item.healing','common.item.antidote','common.item.teleport','common.item.corridor']];
+export const bundles=Object.fromEntries(locales.map(k=>[k,{...COMMON_BUNDLES[k],...terms[k],...sourceBundles[k]}]));
+const groups=[[...new Set([...Object.keys(terms['zh-Hant']),...Object.keys(sourceBundles['zh-Hant'])])],Object.keys(COMMON_BUNDLES['zh-Hant'])];
 const norm=s=>s.normalize('NFKC').trim().toLowerCase();
-const index=new Map(groups.flat().map(k=>[k,norm([k,...locales.map(l=>bundles[l][k])].join(' '))]));
+const index=new Map(groups.flat().map(k=>[k,norm([k,...locales.map(l=>bundles[l][k]||'')].join(' '))]));
 export const matches=(key,q)=>index.get(key).includes(norm(q));
 
 let guide;
@@ -40,7 +41,7 @@ export function openGuide(){
  for(const l of locales)select.add(new Option(COMMON_LOCALES[l],l));
  select.setAttribute('aria-label','Language');
  function draw(){
-  const l=guide.locale,t=guide.t,[title,hint,places,common,empty]=labels[l];
+  const l=guide.locale,t=guide.t,[title,hint,places,common,empty,missing]=labels[l];
   modal.lang=l;modal.setAttribute('aria-label',title);select.value=l;
   find('strong').textContent=title;find('button').textContent=t('common.action.close');
   input.placeholder=hint;input.setAttribute('aria-label',hint);
@@ -50,7 +51,7 @@ export function openGuide(){
    const heading=document.createElement('h3');heading.textContent=i?common:places;section.append(heading);
    for(const k of found){
     const row=document.createElement('article'),name=document.createElement('b'),alt=document.createElement('small');
-    name.textContent=t(k);alt.textContent=locales.filter(x=>x!==l).map(x=>bundles[x][k]).join('  ·  ');
+    name.textContent=bundles[l][k]||t(k)+' ('+missing+')';alt.textContent=locales.filter(x=>x!==l).map(x=>bundles[x][k]||COMMON_LOCALES[x]+': '+missing).join('  ·  ');
     row.append(name,alt);section.append(row)
    }
   }

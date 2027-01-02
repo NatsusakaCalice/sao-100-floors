@@ -1,5 +1,7 @@
+import {dictionaryEnglish} from "./lang-dictionary.js";
 // 中英對照。左邊是遊戲裡的原文，右邊是英文，{0} {1} 是會變的部分。原文改了這裡也要改，tools/lang-scan.mjs 會列出漏掉的
 export default {
+ "遊戲詞典依全塔 N05 已發布共用詞條及本層來源同步，缺譯標示，不更改遊戲機制。":"Aligned the game dictionary with published N05 common and floor sources, marking missing translations without changing gameplay.",
  "八驛臉型依原模型眼睛位置重雕，改善鼻梁、下巴與法線；手機鎖定鐵頷依頭冠與玩家位置即時適配鏡頭，搖桿及背景切換控制更穩定。公版桐人不變。":"Station faces are sculpted around their original eye anchors, refining nose bridges, chins and normals. Mobile lock-on fits Ironjaw and the player, with more stable joystick and background input handling. Public Kirito is unchanged.",
  "八驛居民個別顴骨、下顎與鼻尖微雕，近身保留臉部模型細節。手機戰鬥提前調整渲染負載，強化觸控指標取消與攻擊緩衝。公版桐人不變。":"Distinct cheekbones, jaws and nose profiles for station NPCs, with close-up detail. Mobile combat prioritizes responsive rendering and touch cancellation. Public Kirito remains unchanged.",
  "八驛居民按日夜分工，工作披巾隨風擺動，葉脈在逆光下透亮。近身鎖定鐵頷時鏡頭逐步拉遠。":"Day and night shifts vary at each stop. Work capes flutter in the wind and leaves glow in backlight. The camera pulls back near Ironjaw when locked on.",
@@ -919,7 +921,7 @@ export default {
  "改成省電或精細後，重新整理才會完整生效":"After switching to Power saver or High, reload the page to apply everything",
  "再按一次就清除":"Press again to erase",
  "清除存檔":"Erase save",
- "目前版本 {0}（{1}），公開試玩。":"Version {0} ({1}), public demo.",
+ "目前版本 {0}（{1}），公開試玩。":"Current version {0} ({1}), public demo.",
  "更早的版本紀錄只有中文。":"Older version notes are in Chinese only.",
  "這是什麼":"What this is",
  "為社群計畫「SAO 100 Floors」第 52 層準備的非官方同人作品。沒有取得《刀劍神域》原作權利人授權，不收費、不營利。進場動畫是計畫共用的，畫面上的 LINK START、NERVEGEAR 等用語出自原作設定。登入畫面的預設名稱是 GUEST，可以自己改。製作過程由 AI 協助，劇情與文字經層主審閱。":"An unofficial fan work made for Floor 52 of the community project “SAO 100 Floors”. Made without permission from the rights holders of Sword Art Online, free and not for profit. The intro is shared across the project, and terms on it such as LINK START and NERVEGEAR come from the original work. The default login name is GUEST and can be changed. Made with the help of AI, with story and text reviewed by the floor keeper.",
@@ -939,7 +941,7 @@ export default {
  "倒下":"Times down",
  "零點砝碼":"Zero Weight",
  "大秤歸零用的小砝碼，掛在劍柄末端。攻擊力 +18%":"The little weight used to zero the great scale, hung from the end of your hilt. Attack +18%",
- "少一袋的冬天":"A Winter One Sack Short",
+ "少一袋的冬天":"One Sack Short of Winter",
  "公灶燒到半夜，鍋底刮得到麥粒的聲音。瑪塔沒有收任何人的錢，也沒有過秤。那一袋沒有記在帳上，尼洛說他記得。":"The common hearth burned until midnight, and you could hear spoons scraping grain off the bottom of the pot. Marta took no one’s money and weighed nothing. That sack isn’t in the books. Nilo says he’ll remember it.",
  "塔打通的那天晚上，剩下的糧斗一只一只自己升了上來。纜車那頭的最後一袋麥還壓在配重斗裡，瑪塔說先放著，明年再煮。":"On the night the tower was cleared, the remaining hoppers rose one by one, all by themselves. The last sack of rye still sits in the cable car’s counterweight. Marta says leave it there. We’ll cook it next year.",
  "司秤塔頂上的大秤停在中間，不再晃了。你可以繼續在這一層走走：把八張帳頁找齊，到舊秤場找老穀象，或等陣風過去，聽聽城底的鋼索。":"The great scale on top of Scalekeeper Tower has stopped in the middle and no longer sways. You can go on walking this floor: find all eight ledger pages, look for the Old Weevil in the Old Scale Yard, or wait for a gust to pass and listen to the cables under the city.",
@@ -3346,4 +3348,5 @@ export default {
  "掛在公灶旁的麥稈娃娃，圍著紅布。":"The straw doll hanging by the common hearth, in a red scarf.",
  "細看":"Look closely",
  "做完一篇故事，原地會留下看得到的東西：水尺底下有了水、桌上攤著第十本帳、井口多了一只鈴":"Finish a tale and it leaves something you can see: water under the gauge, the tenth ledger open on a table, a bell at the mouth of the shaft",
+ ...dictionaryEnglish
 };
