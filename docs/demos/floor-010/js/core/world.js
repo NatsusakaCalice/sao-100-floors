@@ -444,15 +444,13 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
   root.add(lanternBodies, lanternCores);
 
   // 5. 竹林 InstancedMesh（竹幹＋竹葉冠層，精控面數）
+  // 京都嵐山式竹林：以 3–7 株為一叢的不規則群聚，取代原本平均撒點；
+  // 株高、粗細、朝向、傾斜（約 2°–8°）與色調逐株變化。手機用三稜柱竹幹並減少叢數以守住面數預算。
   const rand = seededRandom(10010);
-  const bambooCount = isPhone ? 64 : 320;
-  const culmGeo = new THREE.CylinderGeometry(0.11, 0.14, 11.5, isPhone ? 4 : 5, 1, true);
+  const culmSides = isPhone ? 3 : 5;
+  const culmGeo = new THREE.CylinderGeometry(0.11, 0.14, 11.5, culmSides, 1, true);
   culmGeo.translate(0, 5.75, 0);
   const culmMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: bambooCulmTexture(), roughness: 0.62 });
-  const culmInst = new THREE.InstancedMesh(culmGeo, culmMat, bambooCount);
-  culmInst.name = 'bamboo-culms';
-  culmInst.castShadow = !isPhone;
-  culmInst.receiveShadow = true;
 
   const leafPlaneA = new THREE.PlaneGeometry(3.4, 2.0);
   const leafPlaneB = new THREE.PlaneGeometry(3.4, 2.0);
@@ -469,47 +467,126 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
     transparent: false,
     depthWrite: true,
   });
-  const leafCount = isPhone ? 40 : 180;
-  const leafInst = new THREE.InstancedMesh(leafGeo, leafMat, leafCount);
+
+  // NPC 站位，周圍留空避免竹子擋住人物
+  const NPC_SPOTS = [[18, 36], [-15, 35], [-24, 31], [7, 31], [34, -30], [1.5, 24], [-32, 12], [-20, -4]];
+  const stalkOk = (x, z) => {
+    if (Math.abs(x) < 6.2 && z > -52) return false;            // 中央主幹道、鳥居參道與城鎮廣場
+    if (Math.hypot(x, z + 72) < 22.2) return false;             // 演武場圓庭（可走半徑 21 m，外緣留一圈）
+    if (z > -57 && z < -50 && Math.abs(x) < 9) return false;    // 演武場入口
+    for (const [nx, nz] of NPC_SPOTS) if (Math.hypot(x - nx, z - nz) < 2.0) return false;
+    return collide(x, z);
+  };
+
+  const stalks = [];
+  const leaves = [];
+  const leafEvery = isPhone ? 2 : 1;
+  let stalkIndex = 0;
+  const addClump = (cx, cz, n, spread) => {
+    const baseAng = rand() * Math.PI * 2;
+    for (let k = 0; k < n; k++) {
+      const ang = baseAng + (k / n) * Math.PI * 2 + (rand() - 0.5) * 1.1;
+      const rad = k === 0 ? rand() * 0.25 : spread * (0.35 + rand() * 0.85);
+      const x = cx + Math.cos(ang) * rad;
+      const z = cz + Math.sin(ang) * rad;
+      if (!stalkOk(x, z)) continue;
+      // 高度：成熟高竹為主，混入中等與較矮的幼竹
+      const roll = rand();
+      const hScale = roll < 0.18 ? 0.42 + rand() * 0.2 : roll < 0.5 ? 0.68 + rand() * 0.22 : 0.95 + rand() * 0.42;
+      const thick = 0.7 + rand() * 0.65;
+      // 傾斜 2°–8°，方向隨機；叢內大致朝外傾
+      const lean = (2 + rand() * 6) * Math.PI / 180;
+      const leanDir = rand() < 0.6 ? ang + (rand() - 0.5) * 0.8 : rand() * Math.PI * 2;
+      stalks.push({
+        x, z, hScale, thick,
+        yaw: rand() * Math.PI * 2,
+        tiltX: Math.sin(leanDir) * lean,
+        tiltZ: -Math.cos(leanDir) * lean,
+        tone: rand(),
+      });
+      if (hScale > 0.6 && stalkIndex % leafEvery === 0) {
+        leaves.push({ x, z, y: 11.5 * hScale * (0.7 + rand() * 0.12), yaw: rand() * Math.PI, s: (0.7 + rand() * 0.55) * (0.8 + hScale * 0.25) });
+      }
+      stalkIndex++;
+    }
+  };
+
+  // 群聚中心的分布範圍：[x0, z0, x1, z1, 桌機叢數, 手機叢數]
+  const CLUMP_ZONES = [
+    [-44, 27, -8, 56, 16, 9],    // 城鎮左側屋後與外緣
+    [8, 27, 44, 56, 16, 9],     // 城鎮右側屋後與外緣
+    [-24, 4, -6.8, 27, 10, 6],  // 鳥居參道左側
+    [6.8, 4, 24, 27, 10, 6],    // 鳥居參道右側
+    [-45, -17, -8, 4, 14, 8],   // 竹林迷宮左外側
+    [8, -17, 45, 4, 14, 8],     // 竹林迷宮右外側
+    [-45, -50, -9, -18, 12, 7], // 迷宮南段外側
+    [9, -50, 45, -18, 12, 7],
+    [-45, -95, -22, -50, 14, 8],// 演武場左側竹林
+    [22, -95, 45, -50, 14, 8],  // 演武場右側竹林
+    [-30, -96, 30, -88, 12, 7], // 演武場與道場後方背景
+  ];
+  for (const [x0, z0, x1, z1, nDesk, nPhone] of CLUMP_ZONES) {
+    const clumps = isPhone ? nPhone : nDesk;
+    for (let c = 0; c < clumps; c++) {
+      const cx = x0 + rand() * (x1 - x0);
+      const cz = z0 + rand() * (z1 - z0);
+      addClump(cx, cz, 3 + Math.floor(rand() * 5), 0.55 + rand() * 0.9);
+    }
+  }
+
+  // 演武場外圈背景：沿圓庭外緣成弧狀群聚，讓道場兩側與後方的天際線被竹林包圍。
+  // 正後方可用深度很淺（圓庭外緣到地圖邊界 z=-96），所以該處半徑貼近外緣。
+  const ARENA_RING = isPhone
+    ? [[-168, 7, 25], [-146, 8, 25], [-124, 8, 24], [-112, 8, 23], [-104, 8, 22.6], [-97, 8, 22.5], [-90, 8, 22.5], [-83, 8, 22.5], [-76, 8, 22.6], [-66, 8, 23], [-56, 8, 24], [-34, 7, 25], [180, 6, 26], [150, 6, 26], [30, 6, 26], [0, 6, 26]]
+    : [[-170, 8, 25], [-154, 9, 25], [-138, 9, 25], [-122, 10, 24], [-114, 8, 23], [-108, 9, 22.7], [-102, 8, 22.5], [-96, 10, 22.5], [-90, 8, 22.5], [-84, 9, 22.6], [-78, 8, 22.8], [-72, 10, 23.2], [-64, 8, 23.6], [-56, 9, 24], [-40, 9, 25], [-24, 8, 26], [180, 8, 26], [162, 8, 26], [144, 8, 26], [36, 8, 26], [18, 8, 26], [0, 7, 26]];
+  for (const [deg, n, rr0] of ARENA_RING) {
+    const a0 = deg * Math.PI / 180 + (rand() - 0.5) * 0.1;
+    const rr = rr0 + rand() * 1.6;
+    addClump(Math.cos(a0) * rr, -72 + Math.sin(a0) * rr, n, 0.6 + rand() * 0.8);
+    // 外層再補一叢，形成前後層次
+    if (!isPhone || rand() < 0.6) {
+      const rr2 = rr + 2.2 + rand() * 2.4;
+      const a1 = a0 + (rand() - 0.5) * 0.16;
+      addClump(Math.cos(a1) * rr2, -72 + Math.sin(a1) * rr2, 3 + Math.floor(rand() * 4), 0.6 + rand() * 0.7);
+    }
+  }
+
+  const culmInst = new THREE.InstancedMesh(culmGeo, culmMat, Math.max(1, stalks.length));
+  culmInst.name = 'bamboo-culms';
+  culmInst.castShadow = !isPhone;
+  culmInst.receiveShadow = true;
+  const leafInst = new THREE.InstancedMesh(leafGeo, leafMat, Math.max(1, leaves.length));
   leafInst.name = 'bamboo-canopy';
 
   const colorTmp = new THREE.Color();
-  let placed = 0;
-  let attempts = 0;
-  while (placed < bambooCount && attempts < bambooCount * 10) {
-    attempts++;
-    const x = (rand() - 0.5) * 84;
-    const z = -90 + rand() * 144;
-    // 避開中央主幹道、建築與演武場圓庭
-    if (Math.abs(x) < 5.6 && z > -52) continue;
-    if (Math.hypot(x, z + 72) < 23.5) continue;
-    if (!collide(x, z)) continue;
-    const hScale = 0.75 + rand() * 0.65;
-    const leanX = (rand() - 0.5) * 0.09;
-    const leanZ = (rand() - 0.5) * 0.09;
-    dummy.position.set(x, 0, z);
-    dummy.rotation.set(leanX, rand() * Math.PI * 2, leanZ);
-    dummy.scale.set(0.85 + rand() * 0.4, hScale, 0.85 + rand() * 0.4);
+  const tones = [new THREE.Color(0x9ccf62), new THREE.Color(0x5f8f3c), new THREE.Color(0xa8a24a)]; // 新綠、深竹綠、暖橄欖
+  stalks.forEach((st, i) => {
+    dummy.position.set(st.x, 0, st.z);
+    dummy.rotation.set(st.tiltX, st.yaw, st.tiltZ, 'YXZ');
+    dummy.scale.set(st.thick, st.hScale, st.thick);
     dummy.updateMatrix();
-    culmInst.setMatrixAt(placed, dummy.matrix);
-    colorTmp.setHSL(0.29 + (rand() - 0.5) * 0.04, 0.34, 0.28 + rand() * 0.14);
-    culmInst.setColorAt(placed, colorTmp);
-
-    if (placed < leafCount) {
-      dummy.position.set(x, 7.2 * hScale + 1.5, z);
-      dummy.rotation.set(0, rand() * Math.PI, 0);
-      const ls = 0.8 + rand() * 0.6;
-      dummy.scale.set(ls, ls, ls);
-      dummy.updateMatrix();
-      leafInst.setMatrixAt(placed, dummy.matrix);
-    }
-    placed++;
-  }
-  culmInst.count = placed;
+    culmInst.setMatrixAt(i, dummy.matrix);
+    const t = st.tone;
+    if (t < 0.4) colorTmp.copy(tones[0]).lerp(tones[1], t / 0.4);
+    else if (t < 0.8) colorTmp.copy(tones[1]);
+    else colorTmp.copy(tones[1]).lerp(tones[2], (t - 0.8) / 0.2);
+    colorTmp.offsetHSL(0, 0, (rand() - 0.5) * 0.08);
+    culmInst.setColorAt(i, colorTmp);
+  });
+  leaves.forEach((lf, i) => {
+    dummy.position.set(lf.x, lf.y, lf.z);
+    dummy.rotation.set(0, lf.yaw, 0);
+    dummy.scale.set(lf.s, lf.s, lf.s);
+    dummy.updateMatrix();
+    leafInst.setMatrixAt(i, dummy.matrix);
+  });
+  culmInst.count = stalks.length;
+  leafInst.count = leaves.length;
   culmInst.instanceMatrix.needsUpdate = true;
   if (culmInst.instanceColor) culmInst.instanceColor.needsUpdate = true;
-  leafInst.count = Math.min(placed, leafCount);
   leafInst.instanceMatrix.needsUpdate = true;
+  culmInst.computeBoundingSphere();
+  leafInst.computeBoundingSphere();
   root.add(culmInst, leafInst);
 
   // 6. 遠景竹山環幕（低面數剪影）
