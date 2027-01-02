@@ -40,15 +40,17 @@ export function createBossStrikeFx({ scene, camera, isPhone = false, getBoss, ev
     const x = Number.isFinite(area.x) ? area.x : b.x;
     const z = Number.isFinite(area.z) ? area.z : b.z;
     const heavy = skill.id === 'ougiFlash' || skill.id === 'ichimonjiSlash' || skill.id === 'lureCounter';
-    // 砂礫：刀鋒掃過白砂時掀起
-    fx.stones(heavy ? 14 : 8, x, 0.05, z, { tone: 'stone', size: 0.15, up: 2.6, out: 2.2, spread: 0.6, ground: 0, life: 1.4 });
-    // 火花：只在刀與刀相接或重斬落地時
-    if (info?.parried || heavy) fx.sparks(heavy ? 14 : 8, b.x, 1.1, b.z, { up: 2.4, out: 3.2, life: 0.4 });
+    // 砂礫：刀鋒掃過白砂時掀起。顆粒縮小成砂礫、數量增加並收在落點附近，避免看起來像大塊碎片。
+    fx.stones(heavy ? 28 : 16, x, 0.04, z, { tone: 'stone', size: heavy ? 0.11 : 0.085, up: 2.4, out: 1.7, spread: 0.55, ground: 0, life: 1.15 });
+    // 火花：只在刀與刀相接或重斬落地時；放在斬擊落點而不是首領身上，並拉長火花線條與停留時間
+    if (info?.parried || heavy) {
+      fx.sparks(heavy ? 40 : 22, x, 1.05, z, { up: 2.6, out: 9.0, size: heavy ? 0.07 : 0.05, life: 0.75 });
+    }
     if (skill.shape === 'line' && Number.isFinite(skill.length)) {
       const yaw = Number.isFinite(area.facing) ? area.facing : b.yaw;
       const len = Math.min(skill.length, 10);
-      fx.stones(heavy ? 10 : 6, x + Math.sin(yaw) * len * 0.5, 0.05, z + Math.cos(yaw) * len * 0.5,
-        { tone: 'stone', size: 0.13, up: 2.2, out: 1.6, spread: Math.max(0.4, (skill.width || 2) * 0.5), ground: 0, life: 1.2 });
+      fx.stones(heavy ? 14 : 8, x + Math.sin(yaw) * len * 0.5, 0.05, z + Math.cos(yaw) * len * 0.5,
+        { tone: 'stone', size: heavy ? 0.1 : 0.08, up: 2.0, out: 1.4, spread: Math.max(0.35, (skill.width || 2) * 0.35), ground: 0, life: 1.05 });
     }
   }
 

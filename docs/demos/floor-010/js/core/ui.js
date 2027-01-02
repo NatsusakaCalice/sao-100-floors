@@ -136,7 +136,10 @@ export function createSharedMenu({ onQuality, onMute, onSave, onLoad, onVolume, 
       b.textContent = c.label || '繼續';
       b.onclick = () => {
         closeDialog();
-        c.onClick?.();
+        // UI 自帶的選項用 onClick；NPC 對話選項（content/npcs.js）提供的是 action，
+        // 兩者都要能執行，否則點 NPC 選項只會關閉對話而不觸發任務。
+        if (typeof c.onClick === 'function') c.onClick();
+        else if (typeof c.action === 'function') c.action();
       };
       btns.appendChild(b);
     });
