@@ -453,6 +453,8 @@ function isolateFrame(frame) {
 function releaseFrame(frame) {
   let doc = null;
   try { doc = frame.contentDocument; } catch {}
+  // 同源子頁在仍有完整場景與 GPU 上下文時同步收尾，無須等跨視窗回覆。
+  try { doc?.dispatchEvent?.(new Event('aincrad:dispose-floor-gfx')); } catch {}
   try { doc?.exitPointerLock?.(); } catch {}
   let media = [];
   try { media = [...(doc?.querySelectorAll('audio, video') ?? [])]; } catch {}

@@ -7,9 +7,10 @@
 //   都走同一個函式重算，和上次不一樣才去設繪圖物件
 // - 體力：共用數值模組 stats-core
 // - 系統選單開著時：邏輯照常每幀跑，只是每 4 幀才畫 1 幀（主程式只通知，降不降由本場景決定）
-// - 卸載：所有幾何、材質、渲染器都登記在 scope，離場後 renderer.info 歸零
+// - 繪圖資源隨 scope 卸載；gfx-guard 也負責低階降質及 WebGL 恢復提示
 
 import * as THREE from 'three';
+import { createGfxGuard } from '../../../shared/gfx-guard/gfx-guard.js';
 import { deriveStats, spend, staminaTick } from '../../../shared/stats/stats-core.js';
 import { createArenaControls } from './arena-controls.js';
 import { canvasChanges, canvasPlan, watchDevicePixelRatio } from './arena-quality.js';
@@ -32,11 +33,24 @@ export async function mount(host, services, context) {
 
   // ---- 建場景（之後的每項資源都先登記清理，建到一半失敗也收得乾淨） ----
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-  scope.defer(() => { renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove(); });
   // 畫質（設定頁的項目）：主程式只存和通知，照不照做是樓層的事。選用的服務可能不存在，讀不到就當 auto
   const settings = services.settings;
   const readQuality = () => { try { return settings?.get?.('quality'); } catch { return undefined; } };
+  const readTier = () => {
+    const quality = readQuality();
+    if (quality === 'detail') return 'high';
+    if (quality === 'smooth') return 'low';
+    return null;
+  };
   const canvas = renderer.domElement;
+  let gfx;
+  let cleanup;
+  scope.defer(() => {
+    try {
+      if (gfx) cleanup = gfx.destroy();
+      else { renderer.dispose(); renderer.forceContextLoss(); }
+    } finally { canvas.remove(); }
+  });
   canvas.tabIndex = 0;
   canvas.style.cssText = 'display:block;width:100%;height:100%;outline:none';
   host.append(canvas);
@@ -48,7 +62,9 @@ export async function mount(host, services, context) {
   // 畫布的重算只有這一條路：讀現在的畫質、裝置像素比和 host 大小，和上次套用的比，有差才去設
   let applied = null;
   const syncCanvas = () => {
+    if (gfx.state !== 'ready') return;
     const plan = canvasPlan(readQuality(), devicePixelRatio, host.clientWidth || innerWidth, host.clientHeight || innerHeight);
+    plan.pixelRatio = gfx.pixelRatio(plan.pixelRatio);
     const changed = canvasChanges(applied, plan);
     if (changed.pixelRatio) renderer.setPixelRatio(plan.pixelRatio);
     if (changed.pixelRatio || changed.size) renderer.setSize(plan.width, plan.height);
@@ -58,29 +74,41 @@ export async function mount(host, services, context) {
     }
     applied = plan;
   };
+  let controls;
+  let pauseOwnLoop = () => {};
+  let resumeOwnLoop = () => {};
+  gfx = createGfxGuard({
+    renderer, scene, standalone: false, tier: readTier(), highPixelRatioCap: 3,
+    onTierChange: syncCanvas,
+    pauseLoop() {
+      pauseOwnLoop();
+      controls?.reset();
+      if (document.pointerLockElement === canvas) document.exitPointerLock();
+    },
+    resumeLoop() { syncCanvas(); resumeOwnLoop(); },
+    onError: (err) => log.warn('[arena] 3D 資源處理失敗', err),
+  });
   syncCanvas();
-  const owned = []; // 幾何與材質
-  const track = (o) => { owned.push(o); return o; };
-  scope.defer(() => { for (const o of owned) o.dispose(); owned.length = 0; });
 
   scene.add(new THREE.HemisphereLight(0xdfeeff, 0x4a3b2c, 1.1));
   const sun = new THREE.DirectionalLight(0xfff2d8, 1.6);
   sun.position.set(6, 12, 4);
   scene.add(sun);
 
-  const ground = new THREE.Mesh(track(new THREE.CircleGeometry(16, 48)), track(new THREE.MeshStandardMaterial({ color: 0x6b6f74, roughness: 0.95 })));
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(16, 48), new THREE.MeshStandardMaterial({ color: 0x6b6f74, roughness: 0.95 }));
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
-  const rim = new THREE.Mesh(track(new THREE.TorusGeometry(16, 0.25, 8, 64)), track(new THREE.MeshStandardMaterial({ color: 0x8a6a3a })));
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(16, 0.25, 8, 64), new THREE.MeshStandardMaterial({ color: 0x8a6a3a }));
   rim.rotation.x = Math.PI / 2;
   scene.add(rim);
-  const gate = new THREE.Mesh(track(new THREE.TorusGeometry(1.3, 0.12, 8, 32)), track(new THREE.MeshStandardMaterial({ color: 0x7cd4ff, emissive: 0x2a6f99 })));
+  const gate = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.12, 8, 32), new THREE.MeshStandardMaterial({ color: 0x7cd4ff, emissive: 0x2a6f99 }));
   gate.position.copy(GATE).setY(1.4);
   scene.add(gate);
 
-  const dummyGeo = track(new THREE.CylinderGeometry(0.35, 0.45, 1.7, 16));
-  const dummyMat = track(new THREE.MeshStandardMaterial({ color: 0xb08850, roughness: 0.8 }));
-  const hitMat = track(new THREE.MeshStandardMaterial({ color: 0xff6a4a, emissive: 0x551100 }));
+  const dummyGeo = new THREE.CylinderGeometry(0.35, 0.45, 1.7, 16);
+  // 切換中的替代材質不一定仍掛在場景樹上。
+  const dummyMat = gfx.track(new THREE.MeshStandardMaterial({ color: 0xb08850, roughness: 0.8 }));
+  const hitMat = gfx.track(new THREE.MeshStandardMaterial({ color: 0xff6a4a, emissive: 0x551100 }));
   const dummies = [[-3, -5], [0, -6], [3, -5]].map(([x, z]) => {
     const m = new THREE.Mesh(dummyGeo, dummyMat);
     m.position.set(x, 0.85, z);
@@ -140,7 +168,7 @@ export async function mount(host, services, context) {
   const nearGate = () => pos.distanceTo(GATE.clone().setY(pos.y)) < 2.2;
 
   // ---- 輸入：主程式派送動作；放開或焦點轉移時一律清空 ----
-  const controls = createArenaControls({
+  controls = createArenaControls({
     onAttack: tryAttack,
     onInteract: () => {
       if (!nearGate()) return 'rejected';
@@ -152,7 +180,7 @@ export async function mount(host, services, context) {
   const unbindInput = services.input.bindCanvas(canvas, {
     floor: context.floor,
     getInteractTarget: () => (nearGate() ? 'gate' : undefined),
-    dispatch: (e) => controls.dispatch(e),
+    dispatch: (e) => gfx.state === 'ready' ? controls.dispatch(e) : 'rejected',
     reset: () => controls.reset(),
   });
   scope.defer(unbindInput);
@@ -160,14 +188,18 @@ export async function mount(host, services, context) {
   // 視角：鎖鼠時由共用輸入送來的 camera.look 轉（滑鼠位移也在裡面，不另外聽 mousemove，不然會轉兩次）；
   // 點畫面才請求鎖鼠（瀏覽器只在玩家操作時允許）
   scope.listen(canvas, 'click', () => {
-    if (services.input.owner !== 'scene') return;
+    if (services.input.owner !== 'scene' || gfx.state !== 'ready') return;
     if (document.pointerLockElement !== canvas) canvas.requestPointerLock?.()?.catch?.(() => services.ui.toast('無法鎖定滑鼠，可用一般指標操作'));
   });
   scope.defer(() => { if (document.pointerLockElement === canvas) document.exitPointerLock(); });
 
   // 視窗大小、玩家改畫質、裝置像素比自己變了（例如拖到另一個螢幕），都只是叫一次 syncCanvas。解除訂閱交給這一次的 scope
   scope.listen(window, 'resize', syncCanvas);
-  const offSettings = settings?.onChange?.((key) => { if (key === 'quality') syncCanvas(); });
+  const offSettings = settings?.onChange?.((key) => {
+    if (key !== 'quality') return;
+    gfx.setPreference(readTier());
+    syncCanvas();
+  });
   if (typeof offSettings === 'function') scope.defer(offSettings);
   scope.defer(watchDevicePixelRatio(window, () => devicePixelRatio, syncCanvas));
 
@@ -192,7 +224,8 @@ export async function mount(host, services, context) {
     return draw;
   };
 
-  const step = (dt) => {
+  const step = (dt, now) => {
+    if (!gfx.beginFrame(now, !menuOpen)) return;
     unbindInput.tick?.();
     const sprinting = held['move.sprint'] && (held['move.forward'] || held['move.back'] || held['move.left'] || held['move.right']);
     try { sta = staminaTick(sta, dt, { sprinting, in_combat: true }, derived, rules); } catch (err) { log.warn('[arena] 體力計算失敗', err); }
@@ -210,26 +243,28 @@ export async function mount(host, services, context) {
     gate.rotation.y += dt * 0.8;
     camera.position.copy(pos);
     camera.rotation.set(controls.pitch, controls.yaw, 0, 'YXZ');
-    if (shouldDraw()) renderer.render(scene, camera);
+    if (shouldDraw()) gfx.render(scene, camera);
     hudT -= dt;
     if (hudT <= 0) { paint(); hudT = 0.1; }
   };
   if (ownLoop) {
     let raf = 0;
     let last = 0;
-    let stopped = false;
     const tick = (t) => {
-      if (stopped) return;
+      raf = 0;
       const dt = last ? Math.min((t - last) / 1000, 0.1) : 0;
       last = t;
-      step(dt);
-      if (!stopped) raf = requestAnimationFrame(tick);
+      step(dt, t);
+      if (gfx.state === 'ready' && !scope.closed) raf = requestAnimationFrame(tick);
     };
-    raf = requestAnimationFrame(tick);
-    scope.defer(() => {
-      stopped = true;
+    pauseOwnLoop = () => {
       cancelAnimationFrame(raf);
-    });
+      raf = 0;
+      last = 0;
+    };
+    resumeOwnLoop = () => { if (!raf && !scope.closed) raf = requestAnimationFrame(tick); };
+    resumeOwnLoop();
+    scope.defer(pauseOwnLoop);
   } else {
     scope.defer(services.frame.onFrame(step));
   }
@@ -241,7 +276,12 @@ export async function mount(host, services, context) {
 
   return {
     focus: () => canvas.focus({ preventScroll: true }),
-    debug: () => ({ pixelRatio: applied.pixelRatio, loop: ownLoop ? 'own' : 'shell', memory: { ...renderer.info.memory }, programs: renderer.info.programs?.length ?? 0, sp: sta.sp, hits, menuSkippedFrames: menuSkipped, pos: pos.toArray().map((n) => +n.toFixed(2)), held: { ...held } }),
+    debug: () => ({
+      pixelRatio: applied?.pixelRatio, gfxTier: gfx.tier, gfxState: gfx.state, gfxCleanup: cleanup,
+      loop: ownLoop ? 'own' : 'shell', memory: { ...renderer.info.memory }, programs: renderer.info.programs?.length ?? 0,
+      sp: sta.sp, hits, menuSkippedFrames: menuSkipped,
+      pos: pos.toArray().map((n) => +n.toFixed(2)), held: { ...held },
+    }),
     unmount: () => scope.close(),
   };
 }
