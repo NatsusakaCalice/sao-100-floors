@@ -82,6 +82,6 @@ Three.js 只會重傳還留在記憶體的圖片和數字表。烤進 RenderTarg
 
 ## 驗收
 
-`device-check.html` 是真機檢查頁：一萬兩千株實例植被、骨架角色、四十種 PBR 材質、烘焙接觸陰影和後處理。按一次就會量幀率、自動降檔、中斷恢復三次、往返換區十次，結果可以複製。合併前至少在 iOS Safari 和一台中低階 Android 各跑一次，把結果貼到 PR。
+`device-check.html` 是真機檢查頁：一萬兩千株實例植被、骨架角色、四十種 PBR 材質、烘焙接觸陰影和後處理。按一次就會量幀率、自動降檔、中斷恢復三次、往返換區十次，結果可以複製。目前只在無顯示卡的桌機瀏覽器跑過，還沒有真機結果。樓層接入前，至少在 iOS Safari 和一台中低階 Android 各跑一次。
 
 執行 `node --test docs/shared/gfx-guard/tests/*.test.mjs` 與 `python scripts/validate_integration.py`。瀏覽器開 `docs/shared/shell/index.html?floor=80&scene=arena&linkstart=0&gfx=safe`，用 `__shell.debug()` 核對畫質及 `__shell.travel(80, 'yard')` 測離場。用 WebGL 的 `WEBGL_lose_context` 擴充功能分別測立即復原及逾時重載，並核對 `__shell.lastUnmount` 的渲染器資源計數。
