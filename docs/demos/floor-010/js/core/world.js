@@ -444,20 +444,27 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
   root.add(lanternBodies, lanternCores);
 
   // 5. 竹林 InstancedMesh（竹幹＋竹葉冠層，精控面數）
-  // 京都嵐山式竹林：以 3–7 株為一叢的不規則群聚，取代原本平均撒點；
-  // 株高、粗細、朝向、傾斜（約 2°–8°）與色調逐株變化。手機用三稜柱竹幹並減少叢數以守住面數預算。
+  // 京都嵐山式竹林：不再以 3–7 株為一叢，改用帶抖動的交錯網格平均鋪滿各竹林區，
+  // 演武場外圍另以多圈連續環帶補滿道場後方與兩側，避免一撮一撮與禿塊。
+  // 株高、粗細、朝向、傾斜（約 2°–6°）與色調逐株變化。竹幹一律三稜柱（每株 6 面）以換取更多株數。
   const rand = seededRandom(10010);
-  const culmSides = isPhone ? 3 : 5;
+  const culmSides = 3;
   const culmGeo = new THREE.CylinderGeometry(0.11, 0.14, 11.5, culmSides, 1, true);
   culmGeo.translate(0, 5.75, 0);
   const culmMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: bambooCulmTexture(), roughness: 0.62 });
 
   const leafPlaneA = new THREE.PlaneGeometry(3.4, 2.0);
-  const leafPlaneB = new THREE.PlaneGeometry(3.4, 2.0);
-  leafPlaneB.rotateY(Math.PI * 0.5);
-  const leafGeo = mergeGeometries([leafPlaneA, leafPlaneB], false);
-  leafPlaneA.dispose();
-  leafPlaneB.dispose();
+  let leafGeo;
+  if (isPhone) {
+    // 手機用單片葉卡（每片 2 面），把面數留給更多竹幹
+    leafGeo = leafPlaneA;
+  } else {
+    const leafPlaneB = new THREE.PlaneGeometry(3.4, 2.0);
+    leafPlaneB.rotateY(Math.PI * 0.5);
+    leafGeo = mergeGeometries([leafPlaneA, leafPlaneB], false);
+    leafPlaneA.dispose();
+    leafPlaneB.dispose();
+  }
   const leafMat = new THREE.MeshStandardMaterial({
     color: snow ? 0xd7e6dc : 0xffffff,
     map: leafCardTexture(snow),
@@ -480,74 +487,70 @@ export function buildWorld(scene, visualsMaterials, { isPhone = false, snow = fa
 
   const stalks = [];
   const leaves = [];
-  const leafEvery = isPhone ? 2 : 1;
+  const leafEvery = isPhone ? 3 : 2;
   let stalkIndex = 0;
-  const addClump = (cx, cz, n, spread) => {
-    const baseAng = rand() * Math.PI * 2;
-    for (let k = 0; k < n; k++) {
-      const ang = baseAng + (k / n) * Math.PI * 2 + (rand() - 0.5) * 1.1;
-      const rad = k === 0 ? rand() * 0.25 : spread * (0.35 + rand() * 0.85);
-      const x = cx + Math.cos(ang) * rad;
-      const z = cz + Math.sin(ang) * rad;
-      if (!stalkOk(x, z)) continue;
-      // 高度：成熟高竹為主，混入中等與較矮的幼竹
-      const roll = rand();
-      const hScale = roll < 0.18 ? 0.42 + rand() * 0.2 : roll < 0.5 ? 0.68 + rand() * 0.22 : 0.95 + rand() * 0.42;
-      const thick = 0.7 + rand() * 0.65;
-      // 傾斜 2°–8°，方向隨機；叢內大致朝外傾
-      const lean = (2 + rand() * 6) * Math.PI / 180;
-      const leanDir = rand() < 0.6 ? ang + (rand() - 0.5) * 0.8 : rand() * Math.PI * 2;
-      stalks.push({
-        x, z, hScale, thick,
-        yaw: rand() * Math.PI * 2,
-        tiltX: Math.sin(leanDir) * lean,
-        tiltZ: -Math.cos(leanDir) * lean,
-        tone: rand(),
-      });
-      if (hScale > 0.6 && stalkIndex % leafEvery === 0) {
-        leaves.push({ x, z, y: 11.5 * hScale * (0.7 + rand() * 0.12), yaw: rand() * Math.PI, s: (0.7 + rand() * 0.55) * (0.8 + hScale * 0.25) });
-      }
-      stalkIndex++;
+  const placed = [];
+  const minSep = isPhone ? 1.9 : 1.25;
+  const addStalk = (x, z) => {
+    if (!stalkOk(x, z)) return false;
+    for (let i = 0; i < placed.length; i++) {
+      const dx = placed[i][0] - x, dz = placed[i][1] - z;
+      if (dx * dx + dz * dz < minSep * minSep) return false;
     }
+    placed.push([x, z]);
+    const roll = rand();
+    const backdrop = z < -89 && Math.hypot(x, z + 72) > 22.2;
+    let hScale = roll < 0.18 ? 0.42 + rand() * 0.2 : roll < 0.5 ? 0.68 + rand() * 0.22 : 0.95 + rand() * 0.42;
+    if (backdrop) hScale = 1.08 + rand() * 0.28;
+    const thick = (0.7 + rand() * 0.65) * (isPhone ? 1.55 : 1);
+    const lean = (2 + rand() * 4) * Math.PI / 180;
+    const leanDir = rand() * Math.PI * 2;
+    stalks.push({
+      x, z, hScale, thick,
+      yaw: rand() * Math.PI * 2,
+      tiltX: Math.sin(leanDir) * lean,
+      tiltZ: -Math.cos(leanDir) * lean,
+      tone: rand(),
+    });
+    if ((backdrop || hScale > 0.6) && (backdrop || stalkIndex % leafEvery === 0)) {
+      leaves.push({ x, z, y: 11.5 * hScale * (0.7 + rand() * 0.12), yaw: rand() * Math.PI, s: (0.7 + rand() * 0.55) * (0.8 + hScale * 0.25) * (isPhone ? 1.45 : 1) });
+    }
+    stalkIndex++;
+    return true;
   };
 
-  // 群聚中心的分布範圍：[x0, z0, x1, z1, 桌機叢數, 手機叢數]
-  const CLUMP_ZONES = [
-    [-44, 27, -8, 56, 16, 9],    // 城鎮左側屋後與外緣
-    [8, 27, 44, 56, 16, 9],     // 城鎮右側屋後與外緣
-    [-24, 4, -6.8, 27, 10, 6],  // 鳥居參道左側
-    [6.8, 4, 24, 27, 10, 6],    // 鳥居參道右側
-    [-45, -17, -8, 4, 14, 8],   // 竹林迷宮左外側
-    [8, -17, 45, 4, 14, 8],     // 竹林迷宮右外側
-    [-45, -50, -9, -18, 12, 7], // 迷宮南段外側
-    [9, -50, 45, -18, 12, 7],
-    [-45, -95, -22, -50, 14, 8],// 演武場左側竹林
-    [22, -95, 45, -50, 14, 8],  // 演武場右側竹林
-    [-30, -96, 30, -88, 12, 7], // 演武場與道場後方背景
-  ];
-  for (const [x0, z0, x1, z1, nDesk, nPhone] of CLUMP_ZONES) {
-    const clumps = isPhone ? nPhone : nDesk;
-    for (let c = 0; c < clumps; c++) {
-      const cx = x0 + rand() * (x1 - x0);
-      const cz = z0 + rand() * (z1 - z0);
-      addClump(cx, cz, 3 + Math.floor(rand() * 5), 0.55 + rand() * 0.9);
+  // 全區交錯網格：列與列錯開半格，再加有限抖動，分布平均但不呈死板方格。
+  const spacing = isPhone ? 4.05 : 2.82;
+  const jitter = spacing * 0.32;
+  let row = 0;
+  for (let z = -95.5; z <= 57.4; z += spacing * 0.866) {
+    const xOff = (row % 2) * spacing * 0.5;
+    for (let x = -45.5 + xOff; x <= 45.5; x += spacing) {
+      addStalk(x + (rand() - 0.5) * 2 * jitter, z + (rand() - 0.5) * 2 * jitter);
     }
+    row++;
   }
 
-  // 演武場外圈背景：沿圓庭外緣成弧狀群聚，讓道場兩側與後方的天際線被竹林包圍。
-  // 正後方可用深度很淺（圓庭外緣到地圖邊界 z=-96），所以該處半徑貼近外緣。
-  const ARENA_RING = isPhone
-    ? [[-168, 8, 25], [-157, 8, 25], [-146, 8, 25], [-135, 8, 24.5], [-124, 8, 24], [-116, 8, 23.4], [-112, 7, 23], [-108, 8, 22.8], [-104, 7, 22.6], [-101, 8, 22.6], [-97, 7, 22.5], [-94, 8, 22.5], [-90, 7, 22.5], [-87, 8, 22.5], [-83, 7, 22.5], [-80, 8, 22.6], [-76, 7, 22.8], [-73, 8, 23], [-69, 7, 23.1], [-66, 8, 23.2], [-62, 7, 23.5], [-58, 8, 23.8], [-48, 8, 24.5], [-36, 8, 25], [180, 7, 26], [164, 7, 26], [148, 7, 26], [30, 7, 26], [14, 7, 26], [0, 7, 26]]
-    : [[-170, 8, 25], [-154, 9, 25], [-138, 9, 25], [-122, 10, 24], [-114, 8, 23], [-108, 9, 22.7], [-102, 8, 22.5], [-96, 10, 22.5], [-90, 8, 22.5], [-84, 9, 22.6], [-78, 8, 22.8], [-72, 10, 23.2], [-64, 8, 23.6], [-56, 9, 24], [-40, 9, 25], [-24, 8, 26], [180, 8, 26], [162, 8, 26], [144, 8, 26], [36, 8, 26], [18, 8, 26], [0, 7, 26]];
-  for (const [deg, n, rr0] of ARENA_RING) {
-    const a0 = deg * Math.PI / 180 + (rand() - 0.5) * 0.1;
-    const rr = rr0 + rand() * 1.6;
-    addClump(Math.cos(a0) * rr, -72 + Math.sin(a0) * rr, n, 0.6 + rand() * 0.8);
-    // 外層再補一叢，形成前後層次
-    if (!isPhone || rand() < 0.85) {
-      const rr2 = rr + 2.2 + rand() * 2.4;
-      const a1 = a0 + (rand() - 0.5) * 0.16;
-      addClump(Math.cos(a1) * rr2, -72 + Math.sin(a1) * rr2, 3 + Math.floor(rand() * 4), 0.6 + rand() * 0.7);
+  // 道場正後方可用深度很淺，用較密但仍然平均的交錯列補成連續竹牆，而不是叢。
+  const backStep = isPhone ? 0.92 : 0.82;
+  let backRow = 0;
+  for (let z = -95.55; z <= -91.1; z += backStep * 0.9) {
+    const xOff = (backRow % 2) * backStep * 0.5;
+    for (let x = -22 + xOff; x <= 22; x += backStep) {
+      addStalk(x + (rand() - 0.5) * backStep * 0.28, z + (rand() - 0.5) * backStep * 0.22);
+    }
+    backRow++;
+  }
+
+  // 演武場外圈：多圈連續環帶，補滿道場後方淺帶與圓庭四周，間距與全區網格一致。
+  const ringStep = isPhone ? 3.5 : 2.5;
+  for (let r = 22.55; r <= 36; r += ringStep) {
+    const n = Math.max(12, Math.round((Math.PI * 2 * r) / ringStep));
+    const phase = rand() * Math.PI * 2;
+    for (let i = 0; i < n; i++) {
+      const a = phase + (i / n) * Math.PI * 2 + (rand() - 0.5) * 0.35 / r * ringStep;
+      const rr = r + (rand() - 0.5) * ringStep * 0.28;
+      addStalk(Math.cos(a) * rr, -72 + Math.sin(a) * rr);
     }
   }
 
