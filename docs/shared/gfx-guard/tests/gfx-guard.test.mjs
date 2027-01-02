@@ -340,6 +340,87 @@ test('共用的渲染器不銷毀，陰影開關還原', () => {
   assert.deepEqual([renderer.disposals, calls.length, renderer.shadowMap.enabled], [0, 0, true]);
 });
 
+test('低檔期間腳本改寫陰影強度不影響畫面，恢復時用最後寫入的值，新燈光當幀靜音', () => {
+  const sun = { isLight: true, castShadow: true, shadow: { map: null, mapPass: null, intensity: 0.8 } };
+  const scene = group(sun);
+  const renderer = resource({ shadowMap: { enabled: true }, render() {} });
+  const gfx = createGfxGuard({ canvas: mockCanvas().canvas, renderer, scene, gl: gpu('NVIDIA') });
+  slowDown(gfx, 5);
+  slowDown(gfx, 5);
+  assert.equal(gfx.tier, 'low');
+  sun.shadow.intensity = 0.3;
+  assert.equal(sun.shadow.intensity, 0);
+  const lamp = { isLight: true, isObject3D: true, castShadow: true, shadow: { map: null, mapPass: null, intensity: 1 } };
+  scene.children.push(lamp);
+  gfx.render(scene, {});
+  assert.equal(lamp.shadow.intensity, 0);
+  gfx.setPreference('high');
+  assert.deepEqual([sun.shadow.intensity, lamp.shadow.intensity], [0.3, 1]);
+  sun.shadow.intensity = 0.5;
+  assert.equal(sun.shadow.intensity, 0.5);
+  gfx.destroy();
+});
+
+test('自寫陰影取樣的樓層可以要求自動降檔也重新編譯', () => {
+  const stone = litMaterial();
+  const renderer = resource({ shadowMap: { enabled: true } });
+  const gfx = createGfxGuard({ canvas: mockCanvas().canvas, renderer, scene: group({ material: stone }), gl: gpu('NVIDIA'), recompileShadows: true });
+  slowDown(gfx, 5);
+  slowDown(gfx, 5);
+  assert.deepEqual([gfx.tier, stone.version], ['low', 1]);
+  gfx.destroy();
+});
+
+test('列出 heavyPasses 時低檔只關那幾個 pass，原本就關著的不會被打開', () => {
+  const calls = [];
+  const composer = resource({ render() { calls.push('composer'); } });
+  const [bloom, outline, output] = [{ enabled: true }, { enabled: false }, { enabled: true }];
+  const gfx = createGfxGuard({ canvas: mockCanvas().canvas, gl: gpu('NVIDIA'), composer, heavyPasses: [bloom, outline], tier: 'low' });
+  gfx.render();
+  assert.deepEqual([bloom.enabled, outline.enabled, output.enabled], [false, false, true]);
+  gfx.setPreference('high');
+  gfx.render();
+  assert.deepEqual([bloom.enabled, outline.enabled], [true, false]);
+  assert.deepEqual(calls, ['composer', 'composer']);
+  gfx.destroy();
+});
+
+test('烤好的 RenderTarget 隨登記重烤，沒有登記的會提醒', async (t) => {
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (...values) => warnings.push(values[0]);
+  t.after(() => { console.warn = original; });
+  const cycle = async (canvas) => {
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+    canvas.dispatchEvent(new Event('webglcontextrestored'));
+    await new Promise((resolve) => setTimeout(resolve));
+  };
+  const baked = () => resource({ isWebGLRenderTarget: true, texture: resource({ isTexture: true, isRenderTargetTexture: true }) });
+  const one = mockCanvas();
+  const shade = baked();
+  let times = 0;
+  const gfx = createGfxGuard({ canvas: one.canvas, renderer: resource(), scene: group(), gl: gpu('NVIDIA') });
+  assert.equal(gfx.track(shade, { rebake: () => { times++; } }), shade);
+  await cycle(one.canvas);
+  gfx.untrack(shade);
+  await cycle(one.canvas);
+  assert.deepEqual([times, warnings.length], [1, 0]);
+  const two = mockCanvas();
+  const material = resource({ isMaterial: true, aoMap: baked().texture });
+  const sun = { isLight: true, shadow: { map: baked(), mapPass: null, intensity: 1 } };
+  const three = mockCanvas();
+  const plain = createGfxGuard({ canvas: three.canvas, renderer: resource(), scene: group(sun), gl: gpu('NVIDIA') });
+  await cycle(three.canvas);
+  assert.equal(warnings.length, 0);
+  plain.destroy();
+  const other = createGfxGuard({ canvas: two.canvas, renderer: resource(), scene: group({ material }), gl: gpu('NVIDIA') });
+  await cycle(two.canvas);
+  assert.equal(other.state, 'ready');
+  assert.equal(warnings.length, 1);
+  gfx.destroy();
+  other.destroy();
+});
+
 test('區域專用資源可以隨換區回收，untrack 只取消登記', () => {
   const map = resource({ isTexture: true });
   const spare = resource({ isMaterial: true, map });

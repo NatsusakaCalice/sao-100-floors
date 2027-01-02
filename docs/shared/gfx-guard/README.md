@@ -68,17 +68,20 @@ DPR 上限依技術手冊 §0，手機與平板一律不超過 1.25。工具只�
 
 跨過陰影開關的換檔會釋放燈光的陰影貼圖。自動降檔把 `light.shadow.intensity` 歸零，不重新編譯 shader，所以戰鬥中不會多頓一下。玩家自己改畫質時才重新編譯，省下之後每幀的陰影取樣。使用時留意：
 
-- 低檔期間不要改 `light.shadow.intensity`，新加進場景的投影燈光要在下一次 `disposeSubtree()` 前就位，工具會一併歸零。
-- 自寫的 `getShadow` 要乘上 `shadowIntensity`。Three.js r166 以前沒有這個值，工具改用重新編譯。
-- 樓層若自行讀取 `light.shadow.map.texture`，低檔時它是 `null`，先看 `gfx.config.enableShadows`。
-- 旁路 composer 會改變輸出色彩空間，Three.js 仍會重新編譯一次。介意的樓層不要傳 `composer`，在 `onTierChange` 自行關掉較貴的 pass。
+- 演出腳本可以照常每幀寫入 `light.shadow.intensity`。低檔期間寫入的值先記著，恢復陰影時套用最後一次的。期間讀到的是 0，累加或漸變的腳本請自己存目前值。
+- 新加進場景的投影燈光會自動靜音。用 `gfx.render()` 時當幀生效，自行繪圖時下一次 `beginFrame()` 生效。
+- 自寫的 `getShadow` 要乘上 `shadowIntensity`。做不到，或直接取樣 `directionalShadowMap` 時，傳 `recompileShadows: true`，自動降檔也會重新編譯。Three.js r166 以前沒有這個值，工具一律重新編譯。
+- 樓層自行讀取 `light.shadow.map.texture` 時，低檔會是 `null`，工具擋不住，先看 `gfx.config.enableShadows`。
+- 有後處理時，連同 `composer` 傳 `heavyPasses: [bloom, ssao]`。低檔只關這幾個 pass，場景仍畫進 composer，不會重新編譯。只傳 `composer` 會整個旁路，輸出色彩空間改變，Three.js 要重新編譯全部材質一次。輸出用的 pass 不要列進去。
 
 自動檔位在平均低於 22 FPS 持續約 4 秒後降一檔，兩次降檔至少間隔 30 秒。已使用 S25 動態解析度時傳 `dynres`，並在既有解析度函式把基準 DPR 先經 `gfx.pixelRatio()` 再乘上 `dynres.scale`。動態解析度到下限後才算慢。平均低於 4 FPS 時不等它，因為它會把長幀當成載入而略過。單次停頓不會觸發。刻意限幀或處於載入畫面時呼叫 `beginFrame(now, false)` 暫停測速。
 
 WebGL 中斷時停止繪圖、顯示提示，復原後接回原場景。等待逾時時可重載或回到觀測塔。重載帶 `?gfx-fallback=safe`，先用安全檔，玩家在設定裡改過畫質就失效。
 
-Three.js 只會重傳還留在記憶體的圖片和數字表。烤進 RenderTarget 的環境貼圖、只畫一次的離屏貼圖會變黑，用 `gfx.onRestore(({ signal }) => …)` 登記重烤的函式，它回傳取消登記的函式。靜態陰影由工具重畫。在原生 WebGL 呼叫 `createGfxGuard({ canvas, gl, restore, pauseLoop, resumeLoop })`，由 `restore({ signal })` 重建 program、buffer、texture 及繪圖狀態。自己的更新迴圈等 `beginFrame(now)` 回傳 `true` 再執行繪圖指令。可釋放的原生資源可包成 `{ dispose() { … } }` 登記。WebGPU 裝置中斷使用自己的 `device.lost` 入口。
+Three.js 只會重傳還留在記憶體的圖片和數字表。烤進 RenderTarget 的環境貼圖、只畫一次的離屏貼圖會變黑，用 `gfx.track(target, { rebake: () => … })` 一次登記清理和重烤，換區或 `untrack()` 時一起取消。和特定目標無關的用 `gfx.onRestore(({ signal }) => …)`，它回傳取消登記的函式。一個都沒登記卻有 RenderTarget 貼圖時，主控台會提醒。每幀重畫的不用理會。CPU 畫布做的 `CanvasTexture` 會自動重傳。靜態陰影由工具重畫。在原生 WebGL 呼叫 `createGfxGuard({ canvas, gl, restore, pauseLoop, resumeLoop })`，由 `restore({ signal })` 重建 program、buffer、texture 及繪圖狀態。自己的更新迴圈等 `beginFrame(now)` 回傳 `true` 再執行繪圖指令。可釋放的原生資源可包成 `{ dispose() { … } }` 登記。WebGPU 裝置中斷使用自己的 `device.lost` 入口。
 
 ## 驗收
+
+`device-check.html` 是真機檢查頁：一萬兩千株實例植被、骨架角色、四十種 PBR 材質、烘焙接觸陰影和後處理。按一次就會量幀率、自動降檔、中斷恢復三次、往返換區十次，結果可以複製。合併前至少在 iOS Safari 和一台中低階 Android 各跑一次，把結果貼到 PR。
 
 執行 `node --test docs/shared/gfx-guard/tests/*.test.mjs` 與 `python scripts/validate_integration.py`。瀏覽器開 `docs/shared/shell/index.html?floor=80&scene=arena&linkstart=0&gfx=safe`，用 `__shell.debug()` 核對畫質及 `__shell.travel(80, 'yard')` 測離場。用 WebGL 的 `WEBGL_lose_context` 擴充功能分別測立即復原及逾時重載，並核對 `__shell.lastUnmount` 的渲染器資源計數。

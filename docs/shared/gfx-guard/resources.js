@@ -113,6 +113,42 @@ const lit = (value) => value.isMeshStandardMaterial || value.isMeshPhongMaterial
 
 const muted = new WeakMap();
 
+// 演出腳本可能每幀改強度。靜音期間 Three.js 一律讀到零，腳本寫入的值先記著，恢復時用最後一次的。
+function mute(shadow) {
+  const held = { intensity: shadow.intensity };
+  muted.set(shadow, held);
+  Object.defineProperty(shadow, 'intensity', {
+    configurable: true, enumerable: true, get: () => 0, set(value) { held.intensity = value; },
+  });
+}
+
+function unmute(shadow) {
+  const held = muted.get(shadow);
+  if (!held) return;
+  muted.delete(shadow);
+  Object.defineProperty(shadow, 'intensity', { configurable: true, enumerable: true, writable: true, value: held.intensity });
+}
+
+// 靜音之後才加進場景的投影燈光。
+export function hasUnmutedLight(root) {
+  const todo = [root];
+  while (todo.length) {
+    const item = todo.pop();
+    if (!item) continue;
+    if (item.isLight && item.castShadow && item.shadow && !muted.has(item.shadow)) return true;
+    if (item.children) for (const child of item.children) todo.push(child);
+  }
+  return false;
+}
+
+// 畫面內容只存在顯示卡上的貼圖，context 中斷後會變黑。陰影貼圖除外。
+export function gpuOnlyTextures(roots, renderer) {
+  const { resources, visited } = collect(roots, { renderer });
+  const shadows = new Set();
+  for (const { shadow } of visited) for (const target of [shadow?.map, shadow?.mapPass]) if (target) shadows.add(target.texture);
+  return [...resources.keys()].filter((value) => value.isRenderTargetTexture && !shadows.has(value));
+}
+
 // 關閉陰影後，已編譯的 shader 仍會取樣舊的陰影貼圖。把強度歸零就看不到，也不必當場重新編譯。
 // 太舊的 Three.js 沒有強度可調，只能重新編譯。
 export function resetShadows(roots, { enabled = false, recompile = false, keep = new Set() } = {}) {
@@ -120,12 +156,12 @@ export function resetShadows(roots, { enabled = false, recompile = false, keep =
   for (const { isLight, shadow } of visited) {
     if (!isLight || !shadow) continue;
     if (enabled) {
-      if (muted.has(shadow)) { shadow.intensity = muted.get(shadow); muted.delete(shadow); }
+      unmute(shadow);
       shadow.needsUpdate = true;
       continue;
     }
     if (typeof shadow.intensity !== 'number') recompile = true;
-    else if (!muted.has(shadow)) { muted.set(shadow, shadow.intensity); shadow.intensity = 0; }
+    else if (!muted.has(shadow)) mute(shadow);
     for (const slot of ['map', 'mapPass']) {
       const target = shadow[slot];
       if (!target || keep.has(target) || persistent.has(target)) continue;

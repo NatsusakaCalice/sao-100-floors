@@ -1,5 +1,5 @@
 import { createRecoveryUi } from './recovery-ui.js';
-import { disposeObjectSubtree, resetShadows } from './resources.js';
+import { disposeObjectSubtree, gpuOnlyTextures, hasUnmutedLight, resetShadows } from './resources.js';
 
 export { disposeObjectSubtree } from './resources.js';
 
@@ -54,7 +54,7 @@ export function createGfxGuard({
   renderer, canvas = renderer?.domElement, scene, gl = renderer?.getContext?.(), composer,
   dynres, keep = [], resources = [], tier: preferredTier = null, highPixelRatioCap = TIER_PRESETS.high.pixelRatioCap,
   standalone = true, ownRenderer = true, closeImageBitmaps, restoreTimeoutMs = 5000,
-  pauseLoop, resumeLoop, restore, onTierChange,
+  heavyPasses = [], recompileShadows = false, pauseLoop, resumeLoop, restore, onTierChange,
   onError = (error) => console.warn('[gfx-guard]', error),
 } = {}) {
   const doc = canvas?.ownerDocument ?? globalThis.document;
@@ -70,6 +70,8 @@ export function createGfxGuard({
   const extra = new Set(resources);
   const released = new WeakSet();
   const rebuilders = new Set();
+  const rebakes = new Map();
+  const pausedPasses = new Set();
   const lifetime = new AbortController();
   const originalShadows = renderer?.shadowMap?.enabled;
   let preference = GFX_TIERS.includes(preferredTier) ? preferredTier : null;
@@ -83,6 +85,8 @@ export function createGfxGuard({
   let samples = 0;
   let slowFor = 0;
   let lastDrop = -Infinity;
+  let softShadows = false;
+  let renders = false;
 
   const ui = createRecoveryUi(doc, () => {
     const url = new URL(page.href);
@@ -116,13 +120,29 @@ export function createGfxGuard({
     const enabled = !!originalShadows && TIER_PRESETS[tier].enableShadows;
     if (!shadows || shadows.enabled === enabled) return;
     shadows.enabled = enabled;
-    syncShadows(enabled || reason !== 'slow-frames');
+    softShadows = !enabled && reason === 'slow-frames' && !recompileShadows;
+    syncShadows(!softShadows);
+  }
+
+  // 舊 shader 還在取樣陰影，新加的燈光沒有靜音會讓畫面變暗。
+  function muteNewLights() {
+    if (softShadows && hasUnmutedLight(scene)) syncShadows();
+  }
+
+  // 只關較貴的 pass，場景仍畫進同一個 composer，輸出色彩空間不變，不會重新編譯。
+  function applyPasses() {
+    const { useComposer } = TIER_PRESETS[tier];
+    for (const pass of heavyPasses) {
+      if (!useComposer && pass.enabled) { pass.enabled = false; pausedPasses.add(pass); }
+      if (useComposer && pausedPasses.delete(pass)) pass.enabled = true;
+    }
   }
 
   function setTier(next, reason) {
     if (tier === next) return;
     tier = next;
     applyShadows(reason);
+    applyPasses();
     onTierChange?.({ tier, config: TIER_PRESETS[tier], reason });
   }
 
@@ -160,10 +180,15 @@ export function createGfxGuard({
     state = 'restoring';
     try {
       // Three.js 先恢復自己的 renderer；裸 WebGL 由呼叫端重建 GPU 物件。
-      if (!renderer && !restore && !rebuilders.size) throw new Error('原生 WebGL 需要 restore 回呼重建繪圖資源');
-      for (const rebuildOne of rebuilders) {
+      if (!renderer && !restore && !rebuilders.size && !rebakes.size) throw new Error('原生 WebGL 需要 restore 回呼重建繪圖資源');
+      const baked = rebuilders.size + rebakes.size;
+      for (const rebuildOne of [...rebakes.values(), ...rebuilders]) {
         await rebuildOne({ signal });
         if (signal.aborted) return;
+      }
+      const lost = baked || restore ? [] : gpuOnlyTextures([scene, ...extra], renderer);
+      if (lost.length) {
+        console.warn(`[gfx-guard] 有 ${lost.length} 張 RenderTarget 貼圖沒有登記重烤。只畫一次的會變黑，請用 gfx.track(target, { rebake })。`, lost.map((value) => value.name || value.uuid));
       }
       await restore?.({ signal });
       if (signal.aborted) return;
@@ -186,6 +211,7 @@ export function createGfxGuard({
 
   function beginFrame(now, monitor = true) {
     if (state !== 'ready' || doc?.hidden) return false;
+    if (!renders) muteNewLights();
     if (!monitor || preference || forced || tier === 'safe' || !Number.isFinite(now)) {
       resetTiming();
       return true;
@@ -214,7 +240,10 @@ export function createGfxGuard({
   }
 
   function untrack(...values) {
-    for (const value of values) extra.delete(value);
+    for (const value of values) {
+      extra.delete(value);
+      rebakes.delete(value);
+    }
   }
 
   function disposeSubtree(root, { keep: localKeep = [], liveRoots = [], resources: retired = [] } = {}) {
@@ -256,6 +285,7 @@ export function createGfxGuard({
       resetShadows(protectedResources, { enabled: originalShadows, keep: protectedResources });
     }
     rebuilders.clear();
+    rebakes.clear();
     extra.clear();
     protectedResources.clear();
     return result;
@@ -266,6 +296,7 @@ export function createGfxGuard({
   }
 
   applyShadows();
+  applyPasses();
   canvas?.addEventListener('webglcontextlost', contextLost);
   canvas?.addEventListener('webglcontextrestored', contextRestored);
   doc?.addEventListener('visibilitychange', resetTiming);
@@ -301,14 +332,21 @@ export function createGfxGuard({
     beginFrame,
     render(root, camera, delta) {
       if (state !== 'ready' || doc?.hidden) return;
-      if (composer && TIER_PRESETS[tier].useComposer) composer.render(delta);
+      renders = true;
+      muteNewLights();
+      if (composer && (heavyPasses.length || TIER_PRESETS[tier].useComposer)) composer.render(delta);
       else if (renderer) {
         if (composer) renderer.setRenderTarget(null);
         renderer.render(root, camera);
       }
     },
     protect(...values) { if (state !== 'disposed') for (const value of values) protectedResources.add(value); },
-    track(value) { if (state !== 'disposed') extra.add(value); return value; },
+    track(value, { rebake } = {}) {
+      if (state === 'disposed') return value;
+      extra.add(value);
+      if (rebake) rebakes.set(value, rebake);
+      return value;
+    },
     untrack,
     onRestore(rebuildOne) {
       if (state !== 'disposed') rebuilders.add(rebuildOne);
