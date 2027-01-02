@@ -20,6 +20,7 @@ import {
 import { reach, reachGLSL } from './reach-plan.js';
 import { createSward } from './sward.js';
 import { paved } from './pass-plan.js';
+import { trodden } from './spread-plan.js';
 import { clock, slots, patches, revision } from './field-events.js';
 import {
   breeze,
@@ -536,6 +537,8 @@ export function meadows(scene) {
       const h = soil(i, q.x, q.r);
       // 花門鋪著石板的地方不長花。
       if (h < 0.09 && paved(q.x, q.r - 0.6)) return null;
+      // 野怪窩著和來回走的地方，花踩得稀。
+      if (((q.gene >>> 2) & 63) / 64 >= trodden(i, q.x, q.r)) return null;
       const encode = (s) => Math.max(0, Math.min(255, 128 + Math.round(s * 96)));
       return {
         id: q.id,

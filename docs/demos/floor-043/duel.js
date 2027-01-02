@@ -209,6 +209,12 @@ export function createDuel({ level, rules, camp, herds = [], safe = () => false,
     if (!packs.length || at.y > 60 || safe(at)) return;
     let room = call.most - foes.filter((q) => q.plan.model && q.state !== 'dead' && (q.herd || apart(q, at) < call.near)).length;
     for (const g of packs.filter((g) => !g.here && far(g) < call.near).sort((a, b) => far(a) - far(b))) {
+      // 前面有更近的一群要進場，身後遠處看不到的先收起來。
+      for (const o of packs.filter((o) => o.here && far(o) > call.yield && far(o) > far(g) && !o.list.some(fighting) && abs(wrap(headingTo(at, o) - hero.facing)) > 1.9).sort((a, b) => far(b) - far(a))) {
+        if (g.members.length <= room) break;
+        room += o.list.filter((q) => q.state !== 'dead').length;
+        depart(o);
+      }
       if (g.members.length > room) break;
       room -= g.members.length;
       enter(g);

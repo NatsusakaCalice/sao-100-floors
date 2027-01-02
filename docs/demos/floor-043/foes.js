@@ -664,7 +664,10 @@ export function createFoes({ scene, sun, ground, admit, calm = false, noise = ()
         if (q.plan.crowned) wink.value = b.glint;
         for (const s of b.rig.skins) s.material.emissive.setRGB(1.1 * white + 0.3 * struck + hot + 0.3 * g + oven, 1.9 * white + 0.12 * struck + 0.33 * g + rime * 0.8, 2.4 * white + 0.12 * struck + 0.36 * g + rime);
         b.mark.visible = !b.gone && !((q.plan.wakes || q.plan.crowned) && ['bound', 'rise'].includes(q.state));
-        b.mark.position.y = crown(b.rig) + 0.34 + 0.03 * sin(b.age * 2.1);
+        // 花叢擋得住怪物，遠處要靠頭上的游標認出來。離得越遠畫得越大，看起來還是小小一個。
+        const swell = min(5, max(1, away / 13));
+        b.mark.scale.setScalar((q.plan.boss ? 2.1 : 1) * swell);
+        b.mark.position.y = crown(b.rig) + 0.2 + 0.14 * swell + 0.03 * sin(b.age * 2.1);
         b.mark.rotation.y = b.age * 1.5 - b.yaw;
         // 修好的木傀和城裡的人一樣是綠色光標。
         b.mark.material.color.set(q.mended ? '#4fdc78' : q.plan.hunted ? '#ff9a2e' : threat(q.level, level));
