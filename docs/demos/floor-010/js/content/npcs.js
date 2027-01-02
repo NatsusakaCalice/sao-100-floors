@@ -12,6 +12,7 @@ import {
   tryGetModel, loadFloorModel, normalizeModel, groundSkinned, disposeObject, cloneSkinned,
 } from './util.js';
 import { decimateSkinnedToBudget, downscaleObjectMaps } from './char-budget.js';
+import { applySideQuestLook } from './sidequest-looks.js';
 
 export const NPC_INTERACT_RANGE = 3.2; // matches demo pick range
 
@@ -21,6 +22,9 @@ const ANIMATED_NPC_MODELS = Object.freeze({
   shin: 'npc_swordsman_corin',
   genzo: 'npc_blacksmith_marla',
   ochiyo: 'npc_blacksmith_marla',
+  // 支線核心 NPC：青葉（破門弟子）與小滿（採筍童）同樣改用共用綁骨模型，外觀由 sidequest-looks.js 客製
+  aoba: 'npc_swordsman_corin',
+  xiaoman: 'npc_blacksmith_marla',
 });
 const animatedNpcCache = new Map();
 const animatedNpcTextures = new Map();
@@ -186,6 +190,21 @@ export function createNpcSystem(ctx = {}, deps = {}) {
           n.animated = true;
           n.object.add(model);
           bindNpcAnimations(n, model, gltf.animations || []);
+          if (def.id === 'aoba' || def.id === 'xiaoman') {
+            applySideQuestLook(THREE, model, def.id);
+            if (def.id === 'xiaoman') {
+              // 孩童比例改變骨架後重新正規化身高並貼地。
+              // normalizeModel 以世界座標包圍盒置中；模型此時已掛在 NPC 群組下，
+              // 先暫時卸下再正規化，避免把世界座標誤寫進區域座標而把小滿移出原位。
+              const parent = model.parent;
+              if (parent) parent.remove(model);
+              model.position.set(0, 0, 0);
+              model.scale.setScalar(1);
+              normalizeModel(THREE, model, def.model?.height || 1.25);
+              if (parent) parent.add(model);
+            }
+            groundSkinned(THREE, model);
+          }
         })
         .catch((err) => { console.error('[floor10 npc] animated model load failed', def.id, err); }));
     } else if (wantShared || def.model?.local) {

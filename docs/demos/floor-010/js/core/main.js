@@ -15,6 +15,7 @@ import { createInputController } from './input.js';
 import { mountContent } from './contentBridge.js';
 import { createFloor10BossBar } from './boss-bar.js';
 import { createBossStrikeFx } from '../visuals/boss-strike-fx.js';
+import { mountLoreLandmarks } from '../visuals/lore-landmarks.js';
 
 const params = new URLSearchParams(location.search);
 const isPhone = params.get('quality') === 'phone' ||
@@ -83,6 +84,9 @@ const visuals = initFloor10Visuals({
 const world = buildWorld(scene, visuals.materials, { isPhone, snow: snowOn });
 visuals.materials?.setLanternAnchors?.(world.lanternAnchors);
 visuals.materials?.setSheenLamps?.(world.lanternAnchors);
+
+// 4b. 劇情導航地標：町北門「入林三則」木牌＋竹海迷宮「竹節刻痕」（獨立模組 js/visuals/lore-landmarks.js）
+const loreLandmarks = mountLoreLandmarks({ THREE, scene, isPhone });
 
 // 5. 主角（hero_kirito_floor001，身高 1.74 m）＋ S21 跟隨鏡頭（距離 5.4 m）
 player = createPlayer(scene, world, {
