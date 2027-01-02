@@ -471,6 +471,355 @@ function buildFallingLeaves({ isPhone, snow, uniforms }) {
   return finish(mesh, 'floor010-falling-bamboo-leaves');
 }
 
+// 演武場依 floors/floor-010/boss.md 第 26、30 行：
+// 直徑 42 m 的露天白砂圓場，場邊以竹繩圍界，繩外即竹林；
+// 四角立四根朱紅鳥居柱，基座為鋼鐵鉚接。南北通道保留開口。
+function enhanceArenaSand(world, snow) {
+  const arena = world.root.getObjectByName('boss-sand-arena');
+  if (!arena || !arena.material) throw new Error('[floor-010] boss-sand-arena material not found');
+  const mat = arena.material;
+  const previous = mat.onBeforeCompile;
+  const previousKey = mat.customProgramCacheKey;
+  const hadOwnKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey');
+  const originalKey = hadOwnKey ? null : previousKey.call(mat);
+
+  mat.onBeforeCompile = function (shader, renderer) {
+    previous.call(this, shader, renderer);
+    shader.vertexShader = 'varying vec3 vBaSand;\n' + shader.vertexShader.replace(
+      '#include <project_vertex>',
+      '#include <project_vertex>\nvBaSand = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = 'varying vec3 vBaSand;\n' + NOISE + shader.fragmentShader;
+    shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', /* glsl */ `
+#include <color_fragment>
+{
+  vec2 sp = vec2(vBaSand.x, vBaSand.z + 72.0);
+  float sr = length(sp);
+  float broad = baNoise(sp * 0.16 + 7.1);
+  float mid = baNoise(sp * 0.72 + 2.4);
+  vec2 grainCell = floor(sp * 13.0);
+  float grain = baNoise(sp * 9.0);
+  // 遠距離降低細砂顆粒，避免閃爍
+  float nearDetail = 1.0 - smoothstep(8.0, 32.0, distance(cameraPosition, vBaSand));
+  vec3 c = diffuseColor.rgb;
+  c *= 0.86 + broad * 0.19 + (mid - 0.5) * 0.13;
+  c *= 1.0 + (grain - 0.5) * 0.16 * nearDetail;
+
+  // 夯實白砂上的風吹紋，中央保持平緩以看清戰鬥提示
+  float wind = sin(sp.y * 5.2 + sp.x * 1.3 + baNoise(sp * 0.35) * 5.0);
+  float windMask = smoothstep(0.35, 0.75, baNoise(sp * vec2(0.22, 0.38) + 19.0));
+  c *= 1.0 - (wind * 0.5 + 0.5) * 0.10 * windMask * (0.45 + 0.55 * nearDetail);
+
+  // 外圈殘留的練習足跡與拖痕；中央戰鬥區不加入固定足跡
+  if (sr > 17.0 && sr < 20.8) {
+    float ang = atan(sp.y, sp.x);
+    float track = ang * 9.0;
+    float id = floor(track);
+    float side = mod(id, 2.0) < 0.5 ? -1.0 : 1.0;
+    float tr = 18.3 + 0.65 * sin(ang * 3.0 + 1.0) + side * 0.19;
+    vec2 fp = vec2((fract(track) - 0.5) * sr / 9.0, sr - tr);
+    float printMask = 1.0 - smoothstep(0.55, 1.0, length(fp / vec2(0.20, 0.10)));
+    float broken = smoothstep(0.36, 0.62, baNoise(sp * 0.28 + 31.0));
+    float drag = 1.0 - smoothstep(0.025, 0.10, abs(sr - 19.5 - 0.35 * sin(ang * 5.0)));
+    c *= 1.0 - (printMask * 0.20 + drag * 0.08) * broken;
+  }
+
+  // 繩界內側被風帶入的少量竹林腐殖土
+  float rim = smoothstep(19.0, 21.0, sr + (mid - 0.5) * 1.5);
+  vec3 earth = ${snow ? 'vec3(0.62, 0.67, 0.66)' : 'vec3(0.20, 0.22, 0.12)'};
+  c = mix(c, earth, rim * (0.28 + 0.30 * broad));
+  diffuseColor.rgb = mix(diffuseColor.rgb, c, ${snow ? '0.55' : '1.0'});
+}
+`);
+  };
+  mat.customProgramCacheKey = function () {
+    const key = hadOwnKey ? previousKey.call(this) : originalKey;
+    return key + '|floor010-arena-sand-v1-' + (snow ? 'snow' : 'clear');
+  };
+  mat.needsUpdate = true;
+}
+
+function buildArenaBoundary({ isPhone, snow }) {
+  const rand = rng(10105);
+  const positions = [];
+  const colors = [];
+  const colorCache = new Map();
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const polar = (r, a, y = 0) => V(Math.cos(a) * r, y, -72 + Math.sin(a) * r);
+  const col = (hex) => {
+    if (!colorCache.has(hex)) colorCache.set(hex, new THREE.Color(hex));
+    return colorCache.get(hex);
+  };
+  const tri = (a, b, c, hex) => {
+    const k = col(hex);
+    positions.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z);
+    for (let i = 0; i < 3; i++) colors.push(k.r, k.g, k.b);
+  };
+  const quad = (a, b, c, d, hex) => {
+    tri(a, b, c, hex);
+    tri(a, c, d, hex);
+  };
+
+  // 上視地面三角形，確保法線朝上
+  const groundTri = (a, b, c, hex) => {
+    const n = new THREE.Vector3().subVectors(b, a).cross(new THREE.Vector3().subVectors(c, a));
+    if (n.y >= 0) tri(a, b, c, hex);
+    else tri(a, c, b, hex);
+  };
+
+  function basis(axis) {
+    const ref = Math.abs(axis.y) < 0.95 ? V(0, 1, 0) : V(1, 0, 0);
+    const u = new THREE.Vector3().crossVectors(axis, ref).normalize();
+    const v = new THREE.Vector3().crossVectors(axis, u).normalize();
+    return [u, v];
+  }
+
+  function tube(a, b, r0, r1, sides, hex, cap = false) {
+    const axis = new THREE.Vector3().subVectors(b, a).normalize();
+    const [u, v] = basis(axis);
+    const ring = (center, r, i) => {
+      const t = (i / sides) * TAU;
+      return center.clone().addScaledVector(u, Math.cos(t) * r).addScaledVector(v, Math.sin(t) * r);
+    };
+    for (let i = 0; i < sides; i++) {
+      const p0 = ring(a, r0, i), p1 = ring(a, r0, i + 1);
+      const p2 = ring(b, r1, i + 1), p3 = ring(b, r1, i);
+      // u × v = axis，因此 p0 -> p1 為繞 axis 正轉
+      quad(p0, p1, p2, p3, hex);
+      if (cap) tri(b, p3, p2, hex);
+    }
+  }
+
+  // 有固定朝向的方柱／鋼板，省略貼地或被遮住的底面
+  function block(center, sx, sy, sz, yaw, hex, bottom = false) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const p = (x, y, z) => V(
+      center.x + x * c + z * s,
+      center.y + y,
+      center.z - x * s + z * c,
+    );
+    const x0 = -sx / 2, x1 = sx / 2, y0 = -sy / 2, y1 = sy / 2, z0 = -sz / 2, z1 = sz / 2;
+    quad(p(x0,y0,z1), p(x1,y0,z1), p(x1,y1,z1), p(x0,y1,z1), hex);
+    quad(p(x1,y0,z0), p(x0,y0,z0), p(x0,y1,z0), p(x1,y1,z0), hex);
+    quad(p(x1,y0,z1), p(x1,y0,z0), p(x1,y1,z0), p(x1,y1,z1), hex);
+    quad(p(x0,y0,z0), p(x0,y0,z1), p(x0,y1,z1), p(x0,y1,z0), hex);
+    quad(p(x0,y1,z1), p(x1,y1,z1), p(x1,y1,z0), p(x0,y1,z0), hex);
+    if (bottom) quad(p(x0,y0,z0), p(x1,y0,z0), p(x1,y0,z1), p(x0,y0,z1), hex);
+  }
+
+  function leaf(center, angle, length, width, rise, hex) {
+    const dx = Math.cos(angle), dz = Math.sin(angle);
+    const a = V(center.x - dx * length * 0.5, center.y, center.z - dz * length * 0.5);
+    const b = V(center.x + dx * length * 0.5, center.y + rise, center.z + dz * length * 0.5);
+    const l = V(center.x - dz * width * 0.5, center.y + rise * 0.4, center.z + dx * width * 0.5);
+    const r = V(center.x + dz * width * 0.5, center.y + rise * 0.4, center.z - dx * width * 0.5);
+    groundTri(a, l, b, hex);
+    groundTri(a, b, r, hex);
+  }
+
+  const R = 21.0;
+
+  // 四根朱紅鳥居柱：置於圓場四個對角，柱後保留空間
+  for (const deg of [-135, -45, 45, 135]) {
+    const a = THREE.MathUtils.degToRad(deg);
+    const p = polar(21.25, a);
+    // 讓鋼座的一面朝向場地中央
+    const inward = V(-Math.cos(a), 0, -Math.sin(a));
+    const yaw = Math.atan2(inward.x, inward.z);
+    const at = (x, y, z) => V(
+      p.x + x * Math.cos(yaw) + z * Math.sin(yaw),
+      y,
+      p.z - x * Math.sin(yaw) + z * Math.cos(yaw),
+    );
+    const sides = 8;
+    block(at(0, 0.07, 0), 1.22, 0.14, 1.22, yaw, 0x343a3c);
+    block(at(0, 0.48, 0), 0.94, 0.68, 0.94, yaw, 0x454c4e);
+    block(at(0, 0.86, 0), 1.04, 0.12, 1.04, yaw, 0x303638);
+    tube(at(0, 0.90, 0), at(0, 4.95, 0), 0.34, 0.29, sides, 0xc23b24, false);
+    tube(at(0, 4.35, 0), at(0, 4.53, 0), 0.315, 0.315, sides, 0x2d302e, false);
+    // 單體鳥居柱的黑色柱冠，不跨接成門
+    block(at(0, 5.00, 0), 0.92, 0.16, 0.82, yaw, 0x302e2b, true);
+    block(at(0, 5.13, 0), 1.18, 0.13, 0.90, yaw, snow ? 0xcdd6d4 : 0x262827, true);
+
+    // 鋼座四面的外露鉚釘
+    for (let face = 0; face < 4; face++) {
+      const fa = yaw + face * Math.PI / 2;
+      const normal = V(Math.sin(fa), 0, Math.cos(fa));
+      const tangent = V(Math.cos(fa), 0, -Math.sin(fa));
+      const rivets = isPhone
+        ? [[-0.29, 0.48], [0.29, 0.48]]
+        : (face === 0 || face === 1 || face === 3
+            ? [[-0.32, 0.31], [0.32, 0.31], [-0.32, 0.65], [0.32, 0.65]]
+            : [[-0.32, 0.48], [0.32, 0.48]]);
+      for (const [tx, y] of rivets) {
+        const c = V(p.x, y, p.z).addScaledVector(normal, 0.476).addScaledVector(tangent, tx);
+        const tip = c.clone().addScaledVector(normal, 0.065);
+        const q0 = c.clone().addScaledVector(tangent, -0.055);
+        const q1 = c.clone().add(V(0, 0.055, 0));
+        const q2 = c.clone().addScaledVector(tangent, 0.055);
+        const q3 = c.clone().add(V(0, -0.055, 0));
+        const pts = [q0, q1, q2, q3];
+        for (let k = 0; k < 4; k++) {
+          let u = pts[k], v = pts[(k + 1) % 4];
+          const n = new THREE.Vector3().subVectors(v, u).cross(new THREE.Vector3().subVectors(tip, u));
+          if (n.dot(normal) < 0) [u, v] = [v, u];
+          tri(u, v, tip, 0x92999a);
+        }
+      }
+    }
+  }
+
+  // 竹樁與雙股下垂竹繩；東、西兩段在南北入口斷開
+  const segments = isPhone ? 12 : 15;
+  const arcs = [
+    [-72, 76],
+    [104, 252],
+  ];
+  for (const [startDeg, endDeg] of arcs) {
+    let prev = null;
+    for (let i = 0; i <= segments; i++) {
+      const t = i / segments;
+      const a = THREE.MathUtils.degToRad(startDeg + (endDeg - startDeg) * t);
+      const p = polar(R, a);
+      const entrancePost = i === 0 || i === segments;
+      const h = entrancePost ? 1.35 : 1.12 + rand() * 0.13;
+      tube(p, V(p.x, h, p.z), 0.075, 0.065, isPhone ? 3 : 4,
+        rand() < 0.5 ? 0x8b7845 : 0x756c3c, true);
+      if (prev) {
+        const ropes = isPhone ? [0.91] : [0.91, 0.48];
+        for (const y of ropes) {
+          const steps = isPhone ? 2 : 2;
+          let last = V(prev.x, y, prev.z);
+          for (let k = 1; k <= steps; k++) {
+            const f = k / steps;
+            const next = prev.clone().lerp(p, f);
+            next.y = y - Math.sin(f * Math.PI) * 0.15;
+            // 雙面材質下以交叉窄帶構成繩索，保留上下視角的厚度
+            const w = y > 0.7 ? 0.050 : 0.036;
+            const horizontal = V(-(next.z - last.z), 0, next.x - last.x).normalize().multiplyScalar(w);
+            const vertical = V(0, w, 0);
+            const ropeColor = k % 2 ? 0xc2a66d : 0xb39962;
+            quad(last.clone().sub(vertical), next.clone().sub(vertical),
+                 next.clone().add(vertical), last.clone().add(vertical), ropeColor);
+            if (y > 0.7) {
+              quad(last.clone().sub(horizontal), next.clone().sub(horizontal),
+                   next.clone().add(horizontal), last.clone().add(horizontal), ropeColor);
+            }
+            last = next;
+          }
+        }
+      }
+      prev = p;
+    }
+  }
+
+  // 繩外的竹林腐殖土，南北石板參道保持原樣
+  const groundSegments = isPhone ? 32 : 48;
+  const soil = snow
+    ? [0xc5d0cd, 0xd0dad6, 0xbcc9c3]
+    : [0x4b4b2d, 0x46552c, 0x50502f, 0x3d4d29, 0x565033];
+  for (let i = 0; i < groundSegments; i++) {
+    const a0 = i / groundSegments * TAU;
+    const a1 = (i + 1) / groundSegments * TAU;
+    const mid = (a0 + a1) / 2;
+    const m = polar(R, mid);
+    if (Math.abs(m.x) < 4.5) continue;
+    // 避開北側既有道場
+    if (m.z < -82 && Math.abs(m.x) < 10) continue;
+    const inner0 = 20.82 + 0.10 * Math.sin(a0 * 7);
+    const inner1 = 20.82 + 0.10 * Math.sin(a1 * 7);
+    const outer0 = 23.1 + 0.45 * Math.sin(a0 * 5 + 1);
+    const outer1 = 23.1 + 0.45 * Math.sin(a1 * 5 + 1);
+    const p0 = polar(inner0, a0, 0.031);
+    const p1 = polar(inner1, a1, 0.031);
+    const p2 = polar(outer1, a1, 0.012);
+    const p3 = polar(outer0, a0, 0.012);
+    const c = soil[Math.floor(rand() * soil.length)];
+    groundTri(p0, p1, p2, c);
+    groundTri(p0, p2, p3, c);
+  }
+
+  // 繩外近緣竹林：補足原有竹林與繩界之間的空隙，竹冠不伸入場地上空
+  const clumps = isPhone ? 16 : 24;
+  const greens = snow
+    ? [0x829c87, 0x718d7b, 0x9baf9e]
+    : [0x376c30, 0x477d35, 0x588b3c, 0x2d5c2d, 0x6b9543];
+  const culms = [0x527d36, 0x648c3d, 0x466f31, 0x759448];
+  for (let i = 0; i < clumps; i++) {
+    const ca = (i + 0.2 + rand() * 0.6) / clumps * TAU;
+    const check = polar(21.9, ca);
+    if (Math.abs(check.x) < 5.2) continue;
+    if (check.z < -80 && Math.abs(check.x) < 10.5) continue;
+
+    for (let j = 0; j < 2; j++) {
+      const a = ca + (j - 0.5) * 0.045 + (rand() - 0.5) * 0.025;
+      const r = 21.85 + rand() * 1.3;
+      const p = polar(r, a);
+      if ([-135, -45, 45, 135].some((d) =>
+        p.distanceTo(polar(21.25, THREE.MathUtils.degToRad(d))) < 1.25)) continue;
+
+      const h = j === 0 ? 3.0 + rand() * 2.6 : 1.6 + rand() * 2.2;
+      const radial = V(Math.cos(a), 0, Math.sin(a));
+      const top = p.clone().addScaledVector(radial, 0.20 + rand() * 0.35);
+      top.y = h;
+      const thick = 0.055 + rand() * 0.045;
+      tube(p, top, thick, thick * 0.62, 3, culms[Math.floor(rand() * culms.length)], false);
+
+      const sprays = 3;
+      for (let k = 0; k < sprays; k++) {
+        const f = 0.30 + 0.70 * ((k + rand() * 0.5) / sprays);
+        const origin = p.clone().lerp(top, f);
+        const side = (k + j) % 2 ? 1 : -1;
+        const tangent = V(-Math.sin(a) * side, 0, Math.cos(a) * side);
+        for (let q = 0; q < 3; q++) {
+          const len = 0.65 + rand() * 0.50;
+          const dir = tangent.clone().multiplyScalar(0.85)
+            .addScaledVector(radial, 0.25 + q * 0.12)
+            .add(V(0, 0.35 - q * 0.48, 0)).normalize();
+          const end = origin.clone().addScaledVector(dir, len);
+          const mid = origin.clone().lerp(end, 0.48);
+          const width = V(-Math.sin(a) * 0.025, 0.105, Math.cos(a) * 0.025)
+            .addScaledVector(radial, 0.045);
+          const sideA = mid.clone().add(width);
+          const sideB = mid.clone().sub(width);
+          const green = greens[Math.floor(rand() * greens.length)];
+          tri(origin, sideA, end, green);
+          tri(origin, end, sideB, green);
+        }
+      }
+    }
+  }
+
+  // 場緣與繩外的順風竹葉落葉，不進入半徑 17 m 的中央戰鬥區
+  const litter = isPhone ? 90 : 140;
+  const litterColors = snow
+    ? [0x81785c, 0x6e7254, 0x9a8b68]
+    : [0x827b3e, 0x657535, 0xa18b4e, 0x526b30, 0x78623b, 0x8d8b49];
+  for (let i = 0; i < litter; i++) {
+    const a = rand() * TAU;
+    const r = i % 3 === 0 ? 18.0 + rand() * 2.8 : 20.5 + rand() * 2.8;
+    const p = polar(r, a, 0.047 + (i % 3) * 0.001);
+    if (Math.abs(p.x) < 4.0) continue;
+    if (p.z < -80 && Math.abs(p.x) < 10.5) continue;
+    const angle = -Math.PI / 2 + (rand() - 0.5) * 1.5;
+    leaf(p, angle, 0.35 + rand() * 0.30, 0.085 + rand() * 0.055, 0,
+      litterColors[Math.floor(rand() * litterColors.length)]);
+  }
+
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  // 合併為單一網格；雙面材質讓薄竹葉從各方向都可見
+  const m = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide });
+  const mesh = new THREE.Mesh(g, m);
+  mesh.receiveShadow = true;
+  finish(mesh, 'floor010-arena-lore-boundary');
+  mesh.receiveShadow = true;
+  mesh.frustumCulled = true;
+  return mesh;
+}
+
 export function createBambooAtmosphere({ scene, camera, world, isPhone = false, snow = false }) {
   const group = new THREE.Group();
   group.name = 'floor010-bamboo-atmosphere';
@@ -488,6 +837,9 @@ export function createBambooAtmosphere({ scene, camera, world, isPhone = false, 
     buildFallenLeaves({ isPhone, snow, world }),
     buildFallingLeaves({ isPhone, snow, uniforms }),
   );
+  const arenaBoundary = buildArenaBoundary({ isPhone, snow });
+  group.add(arenaBoundary);
+  enhanceArenaSand(world, snow);
   scene.add(group);
 
   const path = world.root.getObjectByName('main-stone-path');
@@ -497,6 +849,8 @@ export function createBambooAtmosphere({ scene, camera, world, isPhone = false, 
   const skyHorizon = new THREE.Color();
   function update(dt = 0, paused = false) {
     if (!paused) uniforms.uTime.value += Math.max(0, dt);
+    // 城鎮與參道前段距離演武場較遠，隱藏此區域的細節以節省繪製
+    arenaBoundary.visible = Math.hypot(camera.position.x, camera.position.z + 72) < 75;
     // 遠山隨視點移動，保留少量視差，確保各區都能看到完整山稜
     uniforms.uBackdrop.value.set(
       camera.position.x * 0.92,
