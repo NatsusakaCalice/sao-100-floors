@@ -4,7 +4,7 @@ status: draft
 ai_assisted: true
 ai_role: "Codex 依層主方案 A 及 24 張設計圖製作程序化地圖、環境瀏覽介面及自測；Claude 將主城改建為紫藤五梭城，並製作枝葉圖集與後製更新，並接入共用天空、登入、選單、存檔與選用鍵位；Codex 調整地形和實例剔除、花田材質、幀調度與環境互動"
 human_curator: "@waterdolphinkiller"
-human_reviewed: false
+human_reviewed: true
 ---
 
 # 第 43 層 · 星芒花海與孤塔

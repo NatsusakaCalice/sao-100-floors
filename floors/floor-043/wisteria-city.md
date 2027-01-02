@@ -4,7 +4,7 @@ status: draft
 ai_assisted: true
 ai_role: "Claude 掃描接口、提出設計方案並製作城市；設計方向由 @waterdolphinkiller 選定"
 human_curator: "@waterdolphinkiller"
-human_reviewed: false
+human_reviewed: true
 ---
 
 # 紫藤五梭城：設計、接口契約與平面
