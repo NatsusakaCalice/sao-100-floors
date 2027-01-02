@@ -11,7 +11,7 @@
 import { t, getLocale, onLocaleChange } from './i18n.js';
 import {
   resolveTHREE, resolveScene, playerPos, dist2, createEmitter, mat, mesh, makeHumanoid,
-  tryGetModel, normalizeModel, disposeObject, notify, playSound, clamp, getDocument, loadFloorModel, groundSkinned,
+  cloneSkinned, tryGetModel, normalizeModel, disposeObject, notify, playSound, clamp, getDocument, loadFloorModel, groundSkinned,
 } from './util.js';
 import { createTelegraphPool, coversArea } from './telegraph.js';
 
@@ -111,10 +111,16 @@ export function createBossSystem(ctx = {}, deps = {}) {
     bossObj.position.set(b.x, 0, b.z);
     root.add(bossObj);
     bossReady = Promise.resolve()
-      .then(async () => (await tryGetModel(ctx, spec.model.local)) || (await loadFloorModel(ctx, spec.model.local, spec.model.height)))
+      .then(async () => {
+        const gltf = await loadBossGltf(spec.model.local);
+        bossClips = gltf.animations || [];
+        return cloneSkinned(THREE, gltf.scene);
+      })
       .then((m) => {
         if (!m || !bossObj) throw new Error('boss model missing');
         normalizeModel(THREE, m, spec.model.height);
+        bossModel = m;
+        setupBossRig(m);
         fb.visible = false;
         armor.visible = false;
         sword.visible = false;
@@ -141,6 +147,139 @@ export function createBossSystem(ctx = {}, deps = {}) {
     partnerObj.visible = false;
     root.add(partnerObj);
     sw.partner = { x: b.x + 6, z: b.z + 8 };
+  }
+
+
+  // ---------------- 一文字架勢與戰鬥動作 ----------------
+  // vinish-sword-master.glb 內含 Idle / Walk / Run；過去從未播放，停在綁定姿勢（手臂外張）。
+  // 以 Idle 為底，再疊加武士持刀架勢：雙手收在身前握刀（中段），並依招式狀態做拔刀／斬擊／收勢。
+  let bossModel = null;
+  let bossClips = [];
+  let bossMixer = null;
+  let bossBones = null;
+  let bossPoseTime = 0;
+  const bossRest = new Map();
+  const BOSS_STANCES = {
+    // [bone, x, y, z] additive offsets in radians, applied on top of the Idle clip
+    middle: [ // 中段：刀尖指向對手喉部，雙肘微彎收於身前
+      ['UpperArm_R', 0.0, 0.0, 1.15], ['LowerArm_R', -0.6, 0.3, 0.0], ['Hand_R', 0.0, 0.0, 0.0],
+      ['UpperArm_L', 0.0, 0.0, -1.15], ['LowerArm_L', -0.6, -0.3, 0.0],
+      ['Spine', 0.06, -0.18, 0.0], ['Chest', 0.02, -0.10, 0.0],
+      ['UpperLeg_L', 0.0, 0.0, -0.06], ['UpperLeg_R', 0.0, 0.0, 0.06],
+    ],
+    high: [ // 上段：刀舉過頭頂
+      ['UpperArm_R', -2.25, 0.10, -1.2], ['LowerArm_R', -0.85, 0.20, 0.0],
+      ['UpperArm_L', -2.05, -0.10, 0.35], ['LowerArm_L', -0.95, -0.20, 0.0],
+      ['Spine', -0.04, -0.10, 0.0],
+    ],
+    low: [ // 下段：刀尖朝下前方，重心壓低
+      ['UpperArm_R', -0.30, 0.10, -0.85], ['LowerArm_R', -0.25, 0.30, 0.0],
+      ['UpperArm_L', -0.28, -0.10, 0.85], ['LowerArm_L', -0.30, -0.30, 0.0],
+      ['Spine', 0.16, -0.12, 0.0], ['UpperLeg_L', -0.22, 0.0, -0.05], ['UpperLeg_R', -0.18, 0.0, 0.05],
+      ['LowerLeg_L', 0.30, 0.0, 0.0], ['LowerLeg_R', 0.26, 0.0, 0.0],
+    ],
+    draw: [ // 拔刀：雙手仍收在腰前，右手握柄、左手按鞘，身體側轉
+      ['UpperArm_R', 0.15, -0.25, 1.05], ['LowerArm_R', -1.05, 0.35, 0.0],
+      ['UpperArm_L', 0.10, 0.20, -0.95], ['LowerArm_L', -0.95, -0.30, 0.0],
+      ['Spine', 0.12, 0.38, 0.0], ['Chest', 0.05, 0.16, 0.0],
+    ],
+    slash: [ // 斬擊：雙臂由中段向前下方揮出，刀尖壓低
+      ['UpperArm_R', -0.55, 0.15, 0.72], ['LowerArm_R', -0.35, 0.15, 0.0],
+      ['UpperArm_L', -0.50, -0.15, -0.68], ['LowerArm_L', -0.40, -0.15, 0.0],
+      ['Spine', 0.20, -0.32, 0.0], ['Chest', 0.08, -0.12, 0.0],
+    ],
+    recover: [ // 收勢（殘心）：刀停在身前偏低處，雙肘仍收住
+      ['UpperArm_R', -0.15, 0.20, 1.00], ['LowerArm_R', -0.55, 0.20, 0.0],
+      ['UpperArm_L', -0.12, -0.18, -1.00], ['LowerArm_L', -0.60, -0.20, 0.0],
+      ['Spine', 0.10, -0.28, 0.0],
+    ],
+  };
+
+  async function loadBossGltf(file) {
+    const [{ getSmartGltfLoader }] = await Promise.all([import('../../../../shared/models/rig-loader.js')]);
+    const url = new URL('../../' + file.replace(/^\.?\//, ''), import.meta.url).href;
+    const gltf = await new Promise((resolve, reject) => getSmartGltfLoader().load(url, resolve, undefined, reject));
+    if (!gltf?.scene) throw new Error('empty boss gltf: ' + file);
+    return gltf;
+  }
+
+  function setupBossRig(m) {
+    const bones = {};
+    m.traverse((o) => {
+      if (o.isBone) {
+        bones[o.name] = o;
+        bossRest.set(o.name, o.quaternion.clone());
+      }
+    });
+    bossBones = bones;
+    if (bossClips.length && THREE.AnimationMixer) {
+      bossMixer = new THREE.AnimationMixer(m);
+      const idle = bossClips.find((c) => /^idle$/i.test(c.name)) || bossClips[0];
+      const act = bossMixer.clipAction(idle);
+      act.play();
+      bossMixer.update(0.3);
+    }
+    bossObj.userData.bossClips = bossClips.map((c) => c.name);
+  }
+
+  const _bq = new THREE.Quaternion();
+  const _be = new THREE.Euler();
+  function applyBossOffsets(poseName, weight) {
+    const list = BOSS_STANCES[poseName];
+    if (!list || !bossBones || weight <= 0) return;
+    for (const [name, x, y, z] of list) {
+      const bone = bossBones[name];
+      if (!bone) continue;
+      _be.set(x * weight, y * weight, z * weight, 'XYZ');
+      _bq.setFromEuler(_be);
+      bone.quaternion.multiply(_bq);
+    }
+  }
+
+  function bossStanceName() {
+    const ph = spec.phases.find((x) => x.phase === b.phase);
+    return 'middle'; // 待機一律採中段持刀架勢（雙手收於身前握刀）
+  }
+
+  function updateBossPose(dt) {
+    if (!bossModel || !bossBones) return;
+    bossPoseTime += dt;
+    if (bossMixer) bossMixer.update(dt);
+    const stance = bossStanceName();
+    const attacking = b.state === 'telegraph' || b.state === 'combo' || b.state === 'lureStrike' || b.state === 'strike';
+    if (b.state === 'shift') {
+      // 換架勢：先收刀入鞘姿勢再拔刀進入新架勢
+      const k = clamp(b.shiftT / Math.max(0.1, spec.stanceShiftS), 0, 1);
+      applyBossOffsets('draw', Math.sin((1 - k) * Math.PI));
+      applyBossOffsets(stance, 1 - Math.sin((1 - k) * Math.PI) * 0.6);
+    } else if (attacking) {
+      const skill = b.skillId ? spec.skills[b.skillId] : null;
+      const windup = Math.max(0.3, skill?.windup || 0.9);
+      const prog = clamp((b.t || 0) / windup, 0, 1);
+      const isDraw = b.skillId === 'drawRush' || b.skillId === 'kenpaIai' || b.skillId === 'ougiFlash';
+      if (b.state === 'telegraph' && prog < 0.72) {
+        // 預備：拔刀類招式先沉入拔刀姿勢，其餘舉刀蓄勢
+        applyBossOffsets(isDraw ? 'draw' : stance, 1);
+        if (!isDraw) applyBossOffsets(stance === 'high' ? 'middle' : 'high', 0.45 * prog);
+      } else if (prog < 1 || b.state !== 'telegraph') {
+        applyBossOffsets('slash', 1);
+      }
+    } else if (b.state === 'skillEnd' || b.state === 'stagger') {
+      applyBossOffsets('recover', b.state === 'stagger' ? 0.6 : 1);
+    } else {
+      applyBossOffsets(stance, 1);
+      // 呼吸起伏
+      const chest = bossBones.Chest;
+      if (chest) {
+        _be.set(Math.sin(bossPoseTime * 1.7) * 0.018, 0, 0);
+        chest.quaternion.multiply(_bq.setFromEuler(_be));
+      }
+    }
+    bossObj.userData.bossStance = attacking ? 'attack:' + (b.skillId || '') : stance;
+    if (!bossModel.userData.grounded) {
+      groundSkinned(THREE, bossModel);
+      bossModel.userData.grounded = true;
+    }
   }
 
   // ---------------- helpers ----------------
@@ -650,6 +789,7 @@ export function createBossSystem(ctx = {}, deps = {}) {
       if (b.state === 'stagger') bossObj.rotation.x = 0.25; else bossObj.rotation.x = 0;
       if (b.state === 'bow') bossObj.rotation.x = Math.min(0.6, b.t * 0.4);
       if (b.lureArmed) bossObj.rotation.y = b.yaw + Math.PI * 0.8;
+      if (!state.paused) updateBossPose(dt);
     }
   }
 
